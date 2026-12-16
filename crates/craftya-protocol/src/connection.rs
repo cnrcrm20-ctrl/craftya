@@ -106,7 +106,8 @@ impl Connection {
         let mut frame = Vec::with_capacity(payload.len() + 8);
         if payload.len() >= self.compression_threshold as usize {
             let compressed = zlib_compress(payload);
-            write_varint(&mut frame, compressed.len() as i32);
+            // Protokol: veri uzunluğu ALICIYA GİDEN (sıkıştırılmamış) boyuttur.
+            write_varint(&mut frame, payload.len() as i32);
             frame.extend_from_slice(&compressed);
         } else {
             write_varint(&mut frame, 0);
@@ -414,7 +415,7 @@ mod tests {
             assert!(payload.len() >= 16, "test önkoşulu");
             let compressed = zlib_compress(&payload);
             let mut frame = Vec::new();
-            write_varint(&mut frame, compressed.len() as i32);
+            write_varint(&mut frame, payload.len() as i32); // sıkıştırılmamış boyut
             frame.extend_from_slice(&compressed);
             write_frame(&mut sock, &frame).unwrap();
         });
@@ -507,7 +508,7 @@ mod tests {
                 assert!(payload.len() >= 8);
                 let compressed = zlib_compress(&payload);
                 let mut frame = Vec::new();
-                write_varint(&mut frame, compressed.len() as i32);
+                write_varint(&mut frame, payload.len() as i32); // sıkıştırılmamış boyut
                 frame.extend_from_slice(&compressed);
                 write_frame(&mut sock, &frame).unwrap();
             })
