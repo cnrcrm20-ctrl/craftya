@@ -50,9 +50,10 @@ pub struct UreqClient;
 
 impl HttpClient for UreqClient {
     fn post_form(&self, url: &str, form: &[(String, String)]) -> Result<HttpResponse, String> {
+        let refs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
         let resp = ureq::post(url)
             .set("Content-Type", "application/x-www-form-urlencoded")
-            .send_form(form.iter().cloned())
+            .send_form(&refs)
             .map_err(map_ureq)?;
         take_response(resp)
     }
@@ -146,7 +147,7 @@ pub fn start_device_code<H: HttpClient>(http: &H) -> Result<DeviceCodeResponse, 
 
 // ── Aşama 2: token poll ──────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct TokenResponse {
     pub access_token: String,
     #[serde(default)]
