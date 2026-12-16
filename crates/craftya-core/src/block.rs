@@ -49,6 +49,11 @@ impl BlockRegistry {
         reg.register("minecraft:cobblestone", 14, 14);
         reg.register("minecraft:bedrock", 33, 33);
         reg.register("minecraft:oak_planks", 15, 15);
+        // TODO(clean-room): id'ler canlı vanilla dump'ıyla değiştirilecek.
+        reg.register("minecraft:water", 9999, 9999);
+        reg.register("minecraft:sand", 9998, 9998);
+        reg.register("minecraft:oak_log", 9997, 9997);
+        reg.register("minecraft:oak_leaves", 9996, 9996);
         reg
     }
 

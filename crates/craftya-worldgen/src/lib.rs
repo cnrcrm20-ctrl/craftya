@@ -5,6 +5,9 @@
 //! clean-room olarak protokol dokümanları + sunucu gözleminden birebir
 //! uygulanacak (bkz. docs/CLEANROOM.md, docs/ROADMAP.md M4).
 
+pub mod noise;
+pub mod overworld;
+
 use craftya_core::{Chunk, ChunkPos, Section, CHUNK_SIZE, MIN_Y};
 
 /// Bir chunk'ı üretebilen jeneratör arayüzü.
