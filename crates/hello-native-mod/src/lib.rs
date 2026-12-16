@@ -57,6 +57,10 @@ pub extern "C" fn hello_mod_ticks() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::raw::c_char;
+
+    extern "C" fn dummy_tick(_user_data: *mut c_void) {}
+    extern "C" fn dummy_log(_user_data: *mut c_void, _level: u32, _msg: *const c_char) {}
 
     #[test]
     fn init_without_host_fails() {
@@ -65,8 +69,13 @@ mod tests {
 
     #[test]
     fn init_with_wrong_abi_fails() {
-        let mut h: HostApi = unsafe { std::mem::zeroed() };
-        h.abi_version = 99;
+        // zeroed HostApi geçersiz (fn işaretçileri null olamaz) → dummy fn'lerle kur
+        let h = HostApi {
+            abi_version: 99,
+            user_data: std::ptr::null_mut(),
+            register_tick: dummy_tick,
+            log: dummy_log,
+        };
         assert_eq!(craftya_mod_init(&h), -2);
     }
 }
