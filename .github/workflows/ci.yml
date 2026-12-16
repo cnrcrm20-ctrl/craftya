@@ -67,7 +67,9 @@ jobs:
         run: |
           set -o pipefail
           cd android
-          gradle assembleDebug --no-daemon 2>&1 | tee ../gradle.log
+          # Maven flakiness'e karşı bir retry
+          gradle assembleDebug --no-daemon 2>&1 | tee ../gradle.log \
+            || gradle assembleDebug --no-daemon 2>&1 | tee -a ../gradle.log
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

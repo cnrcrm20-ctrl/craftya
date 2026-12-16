@@ -3,6 +3,8 @@ pluginManagement {
     repositories {
         google()
         mavenCentral()
+        // yedek CDN (repo.maven.apache.org flake'lerine karşı)
+        maven { url "https://repo1.maven.org/maven2" }
         gradlePluginPortal()
     }
 }
@@ -11,6 +13,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven { url "https://repo1.maven.org/maven2" }
     }
 }
 rootProject.name = "craftya"
