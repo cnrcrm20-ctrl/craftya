@@ -47,7 +47,7 @@ impl SoundIndex {
     pub fn with_prefix<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = &'a str> + 'a {
         self.sounds
             .keys()
-            .filter(|k| k.starts_with(prefix))
+            .filter(move |k| k.starts_with(prefix))
             .map(|s| s.as_str())
     }
 
