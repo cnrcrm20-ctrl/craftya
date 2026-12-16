@@ -860,7 +860,7 @@ pub async fn run_app() -> Result<(), Box<dyn std::error::Error>> {
                             state.grabbed = true;
                             let _ = window
                                 .set_cursor_grab(CursorGrabMode::Confined)
-                                .or_else(|_| window.set_cursor_grab(CursorGrabMode::Grab));
+                                .or_else(|_| window.set_cursor_grab(CursorGrabMode::Locked));
                             window.set_cursor_visible(false);
                             return;
                         }

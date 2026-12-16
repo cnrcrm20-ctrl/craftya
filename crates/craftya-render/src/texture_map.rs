@@ -46,13 +46,8 @@ pub fn texture_key(state: u16, class: FaceClass) -> &'static str {
     }
 }
 
-/// Gerekli tüm state id'leri (atlas için) — su hariç (ayrı şerit).
-const STATES: [u16; 11] = [1, 2, 4, 8, 14, 15, 33, 9994, 9995, 9996, 9997, 9998]
-    .into_iter()
-    .filter(|s| *s != 9999)
-    .collect::<Vec<_>>()
-    .try_into()
-    .unwrap_or([1, 2, 4, 8, 14, 15, 33, 9994, 9995, 9996, 9997, 9998]);
+/// Gerekli tüm state id'leri (atlas için) — su hariç (ayrı şerit, 9999).
+const STATES: [u16; 12] = [1, 2, 4, 8, 14, 15, 33, 9994, 9995, 9996, 9997, 9998];
 
 pub struct Atlas {
     pub width: u32,
