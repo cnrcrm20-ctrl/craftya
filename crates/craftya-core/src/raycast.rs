@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use crate::chunk::{Chunk, ChunkPos};
+use crate::chunk::{Chunk, ChunkPos, MAX_Y, MIN_Y};
 
 /// Raycast'in vurduğu blok.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -27,7 +27,13 @@ pub trait BlockQuery {
 
 impl BlockQuery for Chunk {
     fn block_at(&self, x: i32, y: i32, z: i32) -> u16 {
-        self.block_at_world(x, y, z)
+        // Chunk sınırları dışında hava — panik yok.
+        let (ox, oz) = self.pos.origin_block();
+        let (lx, lz) = (x - ox, z - oz);
+        if !(0..16).contains(&lx) || !(0..16).contains(&lz) || y < MIN_Y || y >= MAX_Y {
+            return 0;
+        }
+        self.block(lx as usize, y, lz as usize)
     }
 }
 
@@ -35,7 +41,7 @@ impl BlockQuery for HashMap<ChunkPos, Chunk> {
     fn block_at(&self, x: i32, y: i32, z: i32) -> u16 {
         let (cx, cz) = (x.div_euclid(16), z.div_euclid(16));
         match self.get(&ChunkPos::new(cx, cz)) {
-            Some(c) => c.block_at_world(x, y, z),
+            Some(c) => c.block_at(x, y, z),
             None => 0,
         }
     }
@@ -165,7 +171,8 @@ mod tests {
         let hit = raycast(&c, (2.5, 80.0, 2.5), (0.0, -1.0, 0.0), 32.0).unwrap();
         assert_eq!((hit.x, hit.y, hit.z), (2, 67, 2));
         assert_eq!(hit.normal, (0, 1, 0));
-        assert!((hit.distance - 13.0).abs() < 1e-9);
+        // y=80'den duvarın üst sınırı y=68'e (bloklar 60..67) = 12 blok
+        assert!((hit.distance - 12.0).abs() < 1e-9, "d={}", hit.distance);
     }
 
     #[test]
