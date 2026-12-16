@@ -5,4 +5,4 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-craftya-core = { path = "../craftya-core" }
+# craftya-core M3'te (chunk paketi çözümleme) geri eklenecek.

@@ -16,7 +16,7 @@ pub const CRAFTYA_HOST: &str = "craftya.aternos.me";
 pub const DEFAULT_PORT: u16 = 25565;
 
 /// Paket yönü.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Direction {
     Serverbound,
     Clientbound,
