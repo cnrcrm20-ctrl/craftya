@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/craftya-core",
+    "crates/craftya-worldgen",
+    "crates/craftya-protocol",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MPL-2.0"
+repository = "https://github.com/cnrcrm20-ctrl/craftya"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"

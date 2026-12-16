@@ -1,0 +1,45 @@
+# Craftya — Yol Haritası
+
+**Vizyon:** Minecraft Java Edition'ın clean-room Rust yeniden yazımı.
+Aynı dünya, aynı protokol, native performans (mobilde 60+ FPS, PC'de 700+ FPS hedefi).
+
+## Durum Panosu
+
+| Milestone | Durum |
+|-----------|-------|
+| M0 Workspace + core veri yapıları | ✅ Tamamlandı |
+| M1 NBT + chunk serileştirme | ⬜ |
+| M2 Handshake/Login + Craftya'ya bağlanma | ⬜ |
+| M3 Chunk paketi çözümleme + dünya deposu | ⬜ |
+| M4 Worldgen parite (seed → birebir chunk) | ⬜ |
+| M5 Render (wgpu) + kamera + kontroller | ⬜ |
+| M6 Oynanış: kırma, envanter, crafting | ⬜ |
+| M7 Multiplayer: hareket, entity, oyuncular | ⬜ |
+| M8 Android hedefi + dokunmatik kontroller | ⬜ |
+| M9 Microsoft girişi + skin | ⬜ |
+| M10 Native mod sistemi | ⬜ |
+| M11 LOD (1024 chunk görüş) + performans | ⬜ |
+
+## M0 — Tamamlandı ✅
+
+- Cargo workspace: `craftya-core`, `craftya-worldgen`, `craftya-protocol`
+- `PalettedContainer`: vanilla ağ biçiminde bit-paketleme (spanning'siz long'lar,
+  4→8 bit büyüme, global palette geçişi) + network roundtrip testleri
+- `Chunk`/`Section`: 24 section, Y ∈ [-64, 320), protokol sırasıyla indeksleme
+  (`y<<8 | z<<4 | x`)
+- `BlockRegistry` iskeleti (state id'leri clean-room doğrulama bekliyor)
+- `WorldGenerator` arayüzü + FlatWorld referansı
+- Paket registry + handler trait'i (modlanabilir mimari temeli)
+
+## Parite Test Stratejisi (M4 için)
+
+1. Craftya sunucusuna vanilla istemciyle bağlan, belirli seed/chunk'ları kaydet (M3).
+2. Aynı chunk'ları kendi worldgen'imizle üret.
+3. Blok-blok karşılaştır: `chunk_diff` aracı — %100 eşleşme hedefi.
+4. Her uyuşmazlık: protokol/gözlem kaynağına dön, kodu düzelt (kopya yok).
+
+## Notlar
+
+- `PROTOCOL_VERSION` boş — Craftya handshake'i ile doldurulacak (M2).
+- State id listesi placeholder — `reports/blocks.json` ile doğrulanacak (M1/M2).
+- index.html mevcut tanıtım sitesidir; launcher/oyun çıktıkça güncellenecek.
