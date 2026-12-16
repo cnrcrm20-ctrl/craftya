@@ -28,8 +28,8 @@ pub struct HostApi {
     pub user_data: *mut c_void,
     /// Tick kaydı: oyun her kare/tick'te cb'yi çağırır.
     pub register_tick: extern "C" fn(user_data: *mut c_void, cb: TickFn),
-    /// Seviye: 0 bilgi, 1 uyarı, 2 hata.
-    pub log: extern "C" fn(level: u32, msg: *const c_char),
+    /// Loglama. Seviye: 0 bilgi, 1 uyarı, 2 hata.
+    pub log: extern "C" fn(user_data: *mut c_void, level: u32, msg: *const c_char),
 }
 
 /// Modun döndürmesi gereken başarı kodu.

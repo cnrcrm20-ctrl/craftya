@@ -1,7 +1,7 @@
 //! Örnek native mod: init'de log yazar, tick kaydeder.
 //! Yükleyici testleri bu .so'yu dlopen edip davranışını doğrular.
 
-use std::os::raw::{c_char, c_void};
+use std::os::raw::c_void;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -19,7 +19,7 @@ fn host_log(level: u32, msg: &str) {
     if let Some(h) = HOST.get() {
         let Ok(g) = h.lock() else { return };
         if let Ok(c) = std::ffi::CString::new(msg) {
-            (g.0.log)(level, c.as_ptr());
+            (g.0.log)(g.0.user_data, level, c.as_ptr());
         }
     }
 }

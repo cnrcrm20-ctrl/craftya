@@ -53,14 +53,14 @@ extern "C" fn register_tick_cb(user_data: *mut c_void, cb: TickFn) {
     }
 }
 
-extern "C" fn log_cb(user_data: *mut c_void, msg: *const c_char) {
+extern "C" fn log_cb(user_data: *mut c_void, level: u32, msg: *const c_char) {
     if user_data.is_null() || msg.is_null() {
         return;
     }
     unsafe {
         let bridge = &mut *(user_data as *mut HostBridge);
         let s = CStr::from_ptr(msg).to_string_lossy().to_string();
-        bridge.logs.push(s);
+        bridge.logs.push(format!("[{level}] {s}"));
     }
 }
 

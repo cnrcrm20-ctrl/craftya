@@ -9,6 +9,7 @@ members = [
     "crates/craftya-mod-api",
     "crates/craftya-mods",
     "crates/hello-native-mod",
+    "crates/craftya-auth",
 ]
 
 [workspace.package]

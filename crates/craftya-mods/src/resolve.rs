@@ -216,6 +216,9 @@ pub fn resolve(raw: Vec<(String, Kind)>, env: &Env) -> Vec<ModEntry> {
                         "java entrypoint tespit edildi → JVM köprüsü (M10b) gerektirir".into(),
                     );
                 }
+                (Kind::Native(_), _) => {
+                    // native gövdede fabric metadata yok — zaten Ready
+                }
                 (_, false) => {
                     adaptations.push("entrypoints yok → veri/kaynak modu".into());
                 }
