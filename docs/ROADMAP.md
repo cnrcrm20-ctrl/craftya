@@ -8,7 +8,8 @@ Aynı dünya, aynı protokol, native performans (mobilde 60+ FPS, PC'de 700+ FPS
 | Milestone | Durum |
 |-----------|-------|
 | M0 Workspace + core veri yapıları | ✅ Tamamlandı |
-| M1 NBT + chunk serileştirme | ⬜ |
+| M1 NBT codec | ✅ Tamamlandı |
+| M1b Chunk serileştirme (anvil/NBT) | ⬜ |
 | M2 Handshake/Login + Craftya'ya bağlanma | ⬜ |
 | M3 Chunk paketi çözümleme + dünya deposu | ⬜ |
 | M4 Worldgen parite (seed → birebir chunk) | ⬜ |
@@ -32,6 +33,14 @@ Aynı dünya, aynı protokol, native performans (mobilde 60+ FPS, PC'de 700+ FPS
 - `BlockRegistry` iskeleti (state id'leri clean-room doğrulama bekliyor)
 - `WorldGenerator` arayüzü + FlatWorld referansı
 - Paket registry + handler trait'i (modlanabilir mimari temeli)
+
+## M1 — NBT codec — Tamamlandı ✅
+
+- `craftya-core/src/nbt.rs`: TagType + Value ağacı, big-endian okuyucu/yazıcı
+- Tüm etiket türleri: Byte/Short/Int/Long/Float/Double, ByteArray, String,
+  List (tür saklar), Compound, IntArray, LongArray
+- Testler: elle hazırlanmış baytlar, big-endian doğrulaması, tam tur roundtrip,
+  truncation/negatif uzunluk hataları, iç içe compound listeleri
 
 ## Parite Test Stratejisi (M4 için)
 
