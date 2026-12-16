@@ -13,10 +13,11 @@ Aynı dünya, aynı protokol, native performans (mobilde 60+ FPS, PC'de 700+ FPS
 | M1c Asset sistemi (assets/ okuyucu) | ✅ Tamamlandı |
 | M2 Handshake/Status/Login + TCP bağlantı | ✅ Tamamlandı |
 | M3 zlib + chunk paketi | ✅ Tamamlandı (canlı doğrulama M4b'ye erteli) |
-| M4 Worldgen: M4a noise ✅ / M4b parite ⬜ | 🟡 Devam |
-| M5 Render (wgpu) + kamera + kontroller | ✅ Tamamlandı (M5b: animasyon/şeffaflık/ışık açık) |
-| M6 Oynanış: kırma, envanter, crafting | ⬜ |
-| M7 Multiplayer: hareket, entity, oyuncular | ⬜ |
+| M4 Worldgen: M4a noise ✅ / M4b diff aracı ✅ | 🟡 Canlı vanilla capture açık |
+| M5 Render (wgpu) + kamera + kontroller | ✅ Tamamlandı (M5b su animasyonu + cam + FPS ✅; ışık/AO açık) |
+| M6 Oynanış: kırma, envanter, crafting | ✅ Tamamlandı (çekirdek; UI + ses çıkışı açık) |
+| M7 Multiplayer: hareket, entity, oyuncular | ✅ Tamamlandı (protokol + entity store; canlı sunucu doğrulama açık) |
+| Ses paketi (vanilla-aktif mp3) | ✅ 595 dosya + sounds.json (1608 olay) |
 | M8 Android hedefi + dokunmatik kontroller | ⬜ |
 | M9 Microsoft girişi + skin | ⬜ |
 | M10 Native mod sistemi | ⬜ |
@@ -94,8 +95,53 @@ Aynı dünya, aynı protokol, native performans (mobilde 60+ FPS, PC'de 700+ FPS
   (`cargo run -p craftya-render`); WGSL: alpha-discard (yaprak), depth32
 - `assets/` paketi repoda (4156 dosya, `0b61a67`) — CI atlas testi gerçek doku ile
 - ~25 test — **CI yeşil** — `49887590236`
-- **M5b (açık)**: kare kare su animasyonu, şeffaf bloklar (cam), ışık/AO
-  yayılımı, mobil/FPS ölçümü
+- **M5b durumu**: su animasyonu ✅, cam ✅, FPS başlığı ✅ — açık: ışık/AO,
+  mobil/FPS ölçümü (aşağıda M5b bölümünde)
+
+## M4b — Parite diff aracı — Tamamlandı ✅ (16.12)
+
+- `craftya-core/src/chunk_diff.rs`: `diff_chunks` (98K blok/tur), `diff_report`
+  (ilk 64 kayıt + toplam), pozisyon uyuşmazlık işareti — 5 test
+- Canlı vanilla capture aracı AÇIK (sandbox'ta java/sunucu yok) —
+  kayıt alındığında aynı diff ile %100 hedefi
+
+## M5b — Su animasyonu + cam + FPS — Tamamlandı ✅ (16.12)
+
+- Su kendi32 karelik şerit dokusunda (water_still 32×1024), shader'da
+  zamana göre kare kaydırma; harmanlanmış, derinlik yazmayan ikinci geçiş
+- Cam (9994) opak geçişte alpha-discard ile; tezgah (9995) dokuları
+- FPS + slot başlıkta 0.5 sn'de bir güncellenir
+- `craftya-render` artık workspace üyesi (önce CI'a hiç girmiyordu!) —
+  wgpu/winit kodu ilk kez CI'da derleniyor
+
+## M6 — Oynanış çekirdeği — Tamamlandı ✅ (16.12)
+
+- `raycast.rs`: DDA voxel raycast (su/airet saydam, chunk sınırı güvenli) — 7 test
+- `inventory.rs`: 36 slot, 64'lük yığın, hotbar seçim/tekerlek — 7 test
+- `crafting.rs`: şekil eşleşmeli tarifler + vanilla 2×2 çekirdek (kalas,
+  çubuk, tezgah, meşale) — 7 test
+- Uygulama: sol tık kır / sağ tık koy (mesh yeniden üretimli), 1-9 tuşları
+- Açık: crafting UI, kırma animasyonu/sesi, ses çıkışı (cpal/ALSA)
+
+## M7 — Multiplayer paketleri — Tamamlandı ✅ (16.12)
+
+- `craftya-protocol/src/play.rs`: clientbound parse (Add Entity, Update
+  Position(+Rotation), Teleport Entity, Remove Entities, Sync Player
+  Position) + serverbound yaz (Confirm Teleport, Player Position/Rotation,
+  On Ground, Player Action) — 12 test
+- `frame.rs`: ByteReader'e f32/f64/bool/position + ByteWriter
+- `craftya-core/src/entity.rs`: EntityStore (spawn/move/despawn, lerp,
+  teleport senkronu + confirm) — 5 test
+- ID'ler 1.20.1 dokümanından; TODO(clean-room): canlı doğrulama
+
+## Ses paketi — Tamamlandı ✅ (16.12)
+
+- Kaynak: ücretsiz vanilla-aktif mp3 aynası (GitHub rhgrive3/minecraft-assets-121-mp3)
+- `assets/sounds/`: 595 mp3 — step/dig/liquid/random/entity/mob/ui/ambient…
+  (vanilla dizin düzeni) + `assets/sounds.json` (1608 olay eşlemesi)
+- `craftya-assets/src/sounds.rs`: SoundIndex (anahtar = uzantısız yol),
+  prefix sorgu, symphonia ile mp3 probe testi — 5 test
+- Açık: ses çıkışı (oynatma), olay→çalma entegrasyonu
 
 ## Parite Test Stratejisi (M4 için)
 
