@@ -74,8 +74,13 @@ jobs:
           name: craftya-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-      - name: Report failure
+      - name: Upload failure logs
         if: failure()
-        run: |
-          { [ -f ndk.log ] && tail -c 20000 ndk.log; } || true
-          { [ -f gradle.log ] && tail -c 20000 gradle.log; } || true
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-failure-logs
+          path: |
+            ndk.log
+            gradle.log
+          if-no-files-found: ignore
+          retention-days: 3
