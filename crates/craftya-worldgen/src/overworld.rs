@@ -126,7 +126,7 @@ fn place_oak(chunk: &mut Chunk, lx: i32, lz: i32, h: i32, hash: u64) {
         if y < MIN_Y || y >= MAX_Y {
             continue;
         }
-        let radius = if dy >= 0 { 1 } else { 2 };
+        let radius: i32 = if dy >= 0 { 1 } else { 2 };
         for dx in -radius..=radius {
             for dz in -radius..=radius {
                 if dx == 0 && dz == 0 && dy <= 0 {
