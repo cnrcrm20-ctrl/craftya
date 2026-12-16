@@ -6,6 +6,7 @@
 
 pub mod block;
 pub mod chunk;
+pub mod nbt;
 pub mod paletted;
 
 pub use block::{BlockRegistry, BlockStateId};
