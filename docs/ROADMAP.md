@@ -9,10 +9,10 @@ Aynı dünya, aynı protokol, native performans (mobilde 60+ FPS, PC'de 700+ FPS
 |-----------|-------|
 | M0 Workspace + core veri yapıları | ✅ Tamamlandı |
 | M1 NBT codec | ✅ Tamamlandı |
-| M1b Chunk serileştirme (anvil/NBT) | ⬜ |
+| M1b Chunk serileştirme (anvil/NBT) | ✅ Tamamlandı |
 | M1c Asset sistemi (assets/ okuyucu) | ✅ Tamamlandı |
-| M2 Handshake/Login + vanilla sunucuya bağlanma | ⬜ |
-| M3 Chunk paketi çözümleme + dünya deposu | ⬜ |
+| M2 Handshake/Status/Login + TCP bağlantı | ✅ Tamamlandı |
+| M3 zlib + chunk paketi + canlı sunucu doğrulaması | ⬜ |
 | M4 Worldgen parite (seed → birebir chunk) | ⬜ |
 | M5 Render (wgpu) + kamera + kontroller | ⬜ |
 | M6 Oynanış: kırma, envanter, crafting | ⬜ |
@@ -42,6 +42,26 @@ Aynı dünya, aynı protokol, native performans (mobilde 60+ FPS, PC'de 700+ FPS
   List (tür saklar), Compound, IntArray, LongArray
 - Testler: elle hazırlanmış baytlar, big-endian doğrulaması, tam tur roundtrip,
   truncation/negatif uzunluk hataları, iç içe compound listeleri
+
+## M1b — Chunk serileştirme — Tamamlandı ✅
+
+- `craftya-core/src/anvil.rs`: `chunk_to_nbt` / `chunk_from_nbt` (1.18+ formatı)
+- Kök alanlar: xPos/zPos/yPos/Status/DataVersion/sections
+- Section: Y, block_states (palette + opsiyonel data), biomes (tek değerli)
+- `to_palette_data`: bits = max(4, ceil(log2(palet))), tek değerli bölümde data yok
+- `chunks_blocks_equal` karşılaştırma yardımcısı (palet sırası bağımsız)
+- Bilinen sınırlılıklar: Properties yok (default state), biyomlar geçici
+
+## M2 — Handshake/Status/Login — Tamamlandı ✅
+
+- `varint`: VarInt kodlama/çözme + altın bayt testleri (0, 127, 128, 767, -1...)
+- `frame`: uzunluk önekli çerçeve + `ByteReader` (string/u16/i64/varint)
+- `status`: serde'siz minimal JSON tarayıcı + vanilla-benzeri yanıtı çözer
+- `connection`: TCP handshake → status → ping/pong → login start → Login Success
+  / Set Compression / Disconnect olayları
+- Testler **gerçek TCP** üzerinde mock vanilla sunucuyla koşar (CI'da localhost)
+- Handshake baytları protokol dokümanıyla altın testte sabitlendi
+- Sınır: sunucu sıkıştırma açarsa (Set Compression) M3'te zlib eklenecek
 
 ## Parite Test Stratejisi (M4 için)
 

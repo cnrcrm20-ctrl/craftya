@@ -4,6 +4,7 @@
 //! Buradaki tipler, herkese açık protokol dokümanlarından ve sunucu gözleminden
 //! türetilmiş davranış paritesi içindir.
 
+pub mod anvil;
 pub mod block;
 pub mod chunk;
 pub mod nbt;

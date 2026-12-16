@@ -177,6 +177,39 @@ impl PalettedContainer {
         self.data = new_data;
     }
 
+    /// Anvil (disk) yazımı için: (palet, opsiyonel data).
+    ///
+    /// Kurallar (herkese açık chunk formatı):
+    /// - Palet = ilk görülme sırasına göre benzersiz state'ler.
+    /// - Tek benzersiz value varsa `data` YOKTUR (tek değerli bölüm).
+    /// - bits = max(4, ceil(log2(palet_uzunluğu))), spanning'siz paketleme.
+    pub fn to_palette_data(&self) -> (Vec<u16>, Option<Vec<u64>>) {
+        let mut palette: Vec<u16> = Vec::new();
+        let mut values: Vec<u16> = Vec::with_capacity(self.len);
+        for i in 0..self.len {
+            let v = self.get(i);
+            values.push(v);
+            if !palette.contains(&v) {
+                palette.push(v);
+            }
+        }
+        if palette.len() <= 1 {
+            return (palette, None);
+        }
+        // ceil(log2(len)) = bits(len-1); sonra min 4.
+        let bits = ((usize::BITS - (palette.len() - 1).leading_zeros()) as u8).max(4);
+        let per_long = 64 / bits as usize;
+        let mut data = vec![0u64; values.len().div_ceil(per_long)];
+        let mask = (1u64 << bits) - 1;
+        for (i, &v) in values.iter().enumerate() {
+            let pos = palette.iter().position(|&p| p == v).unwrap() as u64;
+            let long_idx = i / per_long;
+            let offset = (i % per_long) * bits as usize;
+            data[long_idx] |= (pos & mask) << offset;
+        }
+        (palette, Some(data))
+    }
+
     /// Ağ (network) biçimi: (bits, palet, long dizisi).
     pub fn to_network(&self) -> (u8, Vec<u16>, Vec<u64>) {
         if self.global {

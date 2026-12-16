@@ -1,17 +1,39 @@
 //! Craftya protokol katmanı — vanilla Java protokolüyle BİREBİR uyum.
 //!
+//! Modüller:
+//! - `varint`: protokolün temel sayı kodlaması
+//! - `frame`: uzunluk önekli paket çerçeveleme + gövde okuyucu
+//! - `status`: server list ping JSON çözümleyici
+//! - `connection`: TCP handshake/status/login akışı
+//!
+//! Kullanım:
+//! ```ignore
+//! let mut conn = Connection::connect("127.0.0.1", 25565)?;
+//! conn.handshake(767, "127.0.0.1", 25565, NEXT_STATUS)?;
+//! conn.status_request()?;
+//! let status = conn.read_status_response()?;
+//! ```
+//!
 //! Kural: Hiçbir paket Mojang'dan kopyalanmaz. Paket ID'leri ve alan sırası
 //! herkese açık protokol dokümanlarından + Craftya sunucusuna yapılan
 //! clean-room gözlemden gelecek.
 //!
 //! Mimari: modlanabilir kalsın — paket işleyiciler trait tabanlı,
-//! native mod sistemi (bkz. ROADMAP M9) üzerinden genişletilebilecek.
+//! native mod sistemi (bkz. ROADMAP M10) üzerinden genişletilebilecek.
+
+pub mod connection;
+pub mod frame;
+pub mod status;
+pub mod varint;
+
+pub use connection::{Connection, LoginEvent};
+pub use status::{parse_status, StatusResponse};
 
 /// Sunucudan gözlemlenecek protokol sürümü.
-/// TODO(clean-room): Craftya sunucusuna handshake yapıp doldur.
+/// TODO(clean-room): Canlı vanilla sunucusuna handshake yapıp doldur.
 pub const PROTOCOL_VERSION: i32 = 0;
 
-/// Varsayılan sunucu adresimiz.
+/// Varsayılan test sunucu adresi.
 pub const CRAFTYA_HOST: &str = "craftya.aternos.me";
 pub const DEFAULT_PORT: u16 = 25565;
 

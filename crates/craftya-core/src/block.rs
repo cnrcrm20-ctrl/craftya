@@ -37,17 +37,18 @@ impl BlockRegistry {
     }
 
     /// İlk sürüm için iskelet kayıt. Tam liste protocol dump'ı ile gelecek.
+    /// İsimler anvil/protokol formatına uygun namespaced (`minecraft:...`).
     pub fn skeleton() -> Self {
         let mut reg = Self::new();
         // TODO(clean-room): state id'leri herkese açık vanilla raporlarından doğrula.
-        reg.register("air", 0, 0);
-        reg.register("stone", 1, 1);
-        reg.register("granite", 2, 2);
-        reg.register("dirt", 4, 4);
-        reg.register("grass_block", 8, 8);
-        reg.register("cobblestone", 14, 14);
-        reg.register("bedrock", 33, 33);
-        reg.register("oak_planks", 15, 15);
+        reg.register("minecraft:air", 0, 0);
+        reg.register("minecraft:stone", 1, 1);
+        reg.register("minecraft:granite", 2, 2);
+        reg.register("minecraft:dirt", 4, 4);
+        reg.register("minecraft:grass_block", 8, 8);
+        reg.register("minecraft:cobblestone", 14, 14);
+        reg.register("minecraft:bedrock", 33, 33);
+        reg.register("minecraft:oak_planks", 15, 15);
         reg
     }
 
@@ -69,6 +70,12 @@ impl BlockRegistry {
         self.by_state.get(&state).copied()
     }
 
+    /// State id'den blok adı ("minecraft:stone" gibi) — anvil yazımı için.
+    pub fn name_of_state(&self, state: BlockStateId) -> Option<&'static str> {
+        let id = self.block_of_state(state)?;
+        self.by_name.values().find(|d| d.id == id).map(|d| d.name)
+    }
+
     pub fn len(&self) -> usize {
         self.by_name.len()
     }
@@ -85,20 +92,21 @@ mod tests {
     #[test]
     fn skeleton_registers_air_first() {
         let reg = BlockRegistry::skeleton();
-        let air = reg.by_name("air").expect("air kayıtlı olmalı");
+        let air = reg.by_name("minecraft:air").expect("air kayıtlı olmalı");
         assert_eq!(air.default_state, AIR_STATE);
     }
 
     #[test]
     fn state_maps_back_to_block() {
         let reg = BlockRegistry::skeleton();
-        let stone = reg.by_name("stone").unwrap();
+        let stone = reg.by_name("minecraft:stone").unwrap();
         assert_eq!(reg.block_of_state(stone.default_state), Some(stone.id));
+        assert_eq!(reg.name_of_state(stone.default_state), Some("minecraft:stone"));
     }
 
     #[test]
     fn unknown_lookup_is_none() {
         let reg = BlockRegistry::skeleton();
-        assert!(reg.by_name("tnt").is_none());
+        assert!(reg.by_name("minecraft:tnt").is_none());
     }
 }
