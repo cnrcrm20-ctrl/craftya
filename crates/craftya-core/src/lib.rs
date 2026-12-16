@@ -9,5 +9,7 @@ pub mod chunk;
 pub mod paletted;
 
 pub use block::{BlockRegistry, BlockStateId};
-pub use chunk::{Chunk, ChunkPos, Section, CHUNK_SIZE, MIN_Y, SECTIONS_PER_CHUNK};
+pub use chunk::{
+    Chunk, ChunkPos, Section, CHUNK_SIZE, MAX_Y, MIN_Y, SECTION_SIZE, SECTIONS_PER_CHUNK,
+};
 pub use paletted::PalettedContainer;

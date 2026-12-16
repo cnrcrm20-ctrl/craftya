@@ -4,14 +4,29 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+  checks: write
+
 jobs:
   test:
     name: cargo test
     runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: Test workspace
-        run: cargo test --workspace --verbose
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --workspace --verbose 2>&1 | tee test.log
       - name: Build release
-        run: cargo build --workspace --release
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo build --workspace --release 2>&1 | tee build.log
+      - name: Report failure
+        if: failure()
+        run: python3 .github/scripts/ci-report.py test.log build.log
