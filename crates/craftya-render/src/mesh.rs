@@ -255,7 +255,8 @@ mod tests {
             }
         }
         let mesh = build_chunk_meshes(&chunk, &test_atlas()).combined();
-        assert_eq!(mesh.vertices.len(), 30 * 4, "tam gömülü blok yüz üretmez");
+        // 3×3×3 küpün dış yüzleri: 6 yüz × 9 quad = 54 (merkez blok 0 yüz)
+        assert_eq!(mesh.vertices.len(), 54 * 4, "tam gömülü blok yüz üretmez");
     }
 
     #[test]
