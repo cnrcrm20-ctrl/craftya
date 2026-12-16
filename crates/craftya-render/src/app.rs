@@ -8,7 +8,7 @@ use std::time::Instant;
 use craftya_assets::AssetIndex;
 use craftya_core::inventory::Inventory;
 use craftya_core::raycast::raycast;
-use craftya_core::{Chunk, ChunkPos, MAX_Y, MIN_Y};
+use craftya_core::{lod_level_for_distance, Chunk, ChunkManager, ChunkPos, LodLevel, MAX_Y, MIN_Y};
 use craftya_worldgen::overworld::Overworld;
 use craftya_worldgen::WorldGenerator;
 use glam::Mat4;
@@ -19,11 +19,18 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Window, WindowBuilder};
 
 use crate::camera::Camera;
-use crate::mesh::{build_chunk_meshes, merge_chunk_meshes, ChunkMeshes, Vertex};
+use crate::mesh::{build_chunk_meshes, ChunkMeshes};
 use crate::texture_map::{build_atlas, load_strip, Atlas, StripTexture};
 
 /// Hotbar'daki öğeler (blok state id'leri) — 1-9 tuşları.
 const HOTBAR_ITEMS: [u16; 9] = [1, 4, 9998, 14, 15, 9997, 9996, 9994, 9995];
+
+/// Yükleme yarıçapı (chunk): (2·16+1)² = 1089 → 1024+ chunk görüş hedefi (M11).
+const CHUNK_RADIUS: i32 = 16;
+/// Kare başına akış bütçesi (yeni chunk üretimi).
+const STREAM_BUDGET: usize = 6;
+/// Açılışta senkron doldurulacak chunk sayısı (hızlı ilk görüntü).
+const INITIAL_FILL: usize = 49;
 
 const SHADER: &str = r#"
 struct Uniforms {
@@ -83,22 +90,61 @@ fn resolve_assets_root() -> String {
 
 type World = HashMap<ChunkPos, Chunk>;
 
-/// 4×4 chunk'lık test dünyası (seed sabit).
-fn generate_world() -> World {
-    let gen = Overworld::new(42);
-    let mut world = World::new();
-    for cx in -2..2 {
-        for cz in -2..2 {
-            let pos = ChunkPos::new(cx, cz);
-            world.insert(pos, gen.generate(pos));
-        }
-    }
-    world
+/// Chunk başına GPU tamponları (M11: parçacıklı çizim — tüm dünya tek mesh değil).
+struct ChunkGpu {
+    vb_opaque: wgpu::Buffer,
+    ib_opaque: wgpu::Buffer,
+    n_opaque: u32,
+    vb_water: wgpu::Buffer,
+    ib_water: wgpu::Buffer,
+    n_water: u32,
 }
 
-fn build_world_meshes(world: &World, atlas: &Atlas) -> ChunkMeshes {
-    let parts: Vec<ChunkMeshes> = world.values().map(|c| build_chunk_meshes(c, atlas)).collect();
-    merge_chunk_meshes(parts)
+impl ChunkGpu {
+    /// wgpu 0 baytlık tamponu reddeder — boş mesh'ler için 4 bayt dolgu.
+    fn buf(device: &wgpu::Device, label: &str, bytes: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
+        let padded: &[u8] = if bytes.is_empty() { &[0u8; 4] } else { bytes };
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(label),
+            contents: padded,
+            usage,
+        })
+    }
+
+    fn upload(device: &wgpu::Device, meshes: &ChunkMeshes) -> Self {
+        let vb_opaque = Self::buf(
+            device,
+            "chunk-vb-opaque",
+            bytemuck::cast_slice(&meshes.opaque.vertices),
+            wgpu::BufferUsages::VERTEX,
+        );
+        let ib_opaque = Self::buf(
+            device,
+            "chunk-ib-opaque",
+            bytemuck::cast_slice(&meshes.opaque.indices),
+            wgpu::BufferUsages::INDEX,
+        );
+        let vb_water = Self::buf(
+            device,
+            "chunk-vb-water",
+            bytemuck::cast_slice(&meshes.water.vertices),
+            wgpu::BufferUsages::VERTEX,
+        );
+        let ib_water = Self::buf(
+            device,
+            "chunk-ib-water",
+            bytemuck::cast_slice(&meshes.water.indices),
+            wgpu::BufferUsages::INDEX,
+        );
+        Self {
+            vb_opaque,
+            ib_opaque,
+            n_opaque: meshes.opaque.indices.len() as u32,
+            vb_water,
+            ib_water,
+            n_water: meshes.water.indices.len() as u32,
+        }
+    }
 }
 
 struct State {
@@ -110,12 +156,12 @@ struct State {
     depth_view: wgpu::TextureView,
     pipeline_opaque: wgpu::RenderPipeline,
     pipeline_water: wgpu::RenderPipeline,
-    vb_opaque: wgpu::Buffer,
-    ib_opaque: wgpu::Buffer,
-    n_opaque: u32,
-    vb_water: wgpu::Buffer,
-    ib_water: wgpu::Buffer,
-    n_water: u32,
+    /// Chunk başına GPU mesh'leri (M11 akışı).
+    chunk_gpu: HashMap<ChunkPos, ChunkGpu>,
+    /// Oyuncu merkezli yükleme/boşaltma (M11).
+    manager: ChunkManager,
+    /// Dünya üretici (akış için saklanır).
+    gen: Overworld,
     uniform_opaque: wgpu::Buffer,
     uniform_opaque_bg: wgpu::BindGroup,
     uniform_water: wgpu::Buffer,
@@ -184,7 +230,6 @@ impl State {
         window: Arc<Window>,
         atlas: Atlas,
         strip: &StripTexture,
-        world: World,
     ) -> Result<State, String> {
         let size = window.inner_size();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
@@ -458,28 +503,28 @@ impl State {
             false, // su derinlik yazmaz — saydamlık korunur
         );
 
-        // ── Mesh tamponları ──
-        let meshes = build_world_meshes(&world, &atlas);
-        let vb_opaque = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("vb-opaque"),
-            contents: bytemuck::cast_slice(&meshes.opaque.vertices),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let ib_opaque = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("ib-opaque"),
-            contents: bytemuck::cast_slice(&meshes.opaque.indices),
-            usage: wgpu::BufferUsages::INDEX,
-        });
-        let vb_water = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("vb-water"),
-            contents: bytemuck::cast_slice(&meshes.water.vertices),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let ib_water = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("ib-water"),
-            contents: bytemuck::cast_slice(&meshes.water.indices),
-            usage: wgpu::BufferUsages::INDEX,
-        });
+        // ── Chunk akışı (M11): hızlı başlangıç doldurması ──
+        // Kamera (0,90,40) → merkez chunk (0,2).
+        let mut manager = ChunkManager::new(CHUNK_RADIUS, STREAM_BUDGET);
+        manager.set_center(0.0, 40.0);
+        let gen = Overworld::new(42);
+        let mut world = World::new();
+        let mut chunk_gpu: HashMap<ChunkPos, ChunkGpu> = HashMap::new();
+        let mut filled = 0usize;
+        while filled < INITIAL_FILL {
+            let batch = manager.pending();
+            if batch.is_empty() {
+                break;
+            }
+            for pos in batch {
+                let chunk = gen.generate(pos);
+                let meshes = build_chunk_meshes(&chunk, &atlas);
+                chunk_gpu.insert(pos, ChunkGpu::upload(&device, &meshes));
+                world.insert(pos, chunk);
+                manager.mark_loaded(pos);
+                filled += 1;
+            }
+        }
 
         // Hotbar'ı doldur
         let mut inventory = Inventory::new();
@@ -496,12 +541,9 @@ impl State {
             depth_view,
             pipeline_opaque,
             pipeline_water,
-            vb_opaque,
-            ib_opaque,
-            n_opaque: meshes.opaque.indices.len() as u32,
-            vb_water,
-            ib_water,
-            n_water: meshes.water.indices.len() as u32,
+            chunk_gpu,
+            manager,
+            gen,
             uniform_opaque,
             uniform_opaque_bg,
             uniform_water,
@@ -598,7 +640,7 @@ impl State {
         let lx = hit.x.rem_euclid(16) as usize;
         let lz = hit.z.rem_euclid(16) as usize;
         chunk.set_block(lx, hit.y, lz, 0);
-        self.rebuild();
+        self.rebuild_chunk(ChunkPos::new(cx, cz));
     }
 
     /// Sağ tık: seçili bloğu yüzeye yerleştir.
@@ -635,39 +677,44 @@ impl State {
         }
         chunk.set_block(lx, ty, lz, stack.item);
         self.inventory.consume_selected(1);
-        self.rebuild();
+        self.rebuild_chunk(ChunkPos::new(cx, cz));
     }
 
-    /// Dünya değişince mesh'i yeniden üret ve tamponları tazele.
-    fn rebuild(&mut self) {
-        let meshes = build_world_meshes(&self.world, &self.atlas);
-        self.vb_opaque = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("vb-opaque"),
-            contents: bytemuck::cast_slice(&meshes.opaque.vertices),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        self.ib_opaque = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("ib-opaque"),
-            contents: bytemuck::cast_slice(&meshes.opaque.indices),
-            usage: wgpu::BufferUsages::INDEX,
-        });
-        self.n_opaque = meshes.opaque.indices.len() as u32;
-        self.vb_water = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("vb-water"),
-            contents: bytemuck::cast_slice(&meshes.water.vertices),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        self.ib_water = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("ib-water"),
-            contents: bytemuck::cast_slice(&meshes.water.indices),
-            usage: wgpu::BufferUsages::INDEX,
-        });
-        self.n_water = meshes.water.indices.len() as u32;
+    /// Bir chunk'ın mesh'ini yeniden üret ve GPU tamponunu tazele (M11:
+    /// tüm dünya değil — sadece değişen chunk).
+    fn rebuild_chunk(&mut self, pos: ChunkPos) {
+        let Some(chunk) = self.world.get(&pos) else {
+            return;
+        };
+        let meshes = build_chunk_meshes(chunk, &self.atlas);
+        self.chunk_gpu.insert(pos, ChunkGpu::upload(&self.device, &meshes));
+    }
+
+    /// Chunk akışı: merkezi oyuncuya taşı, dışarıda kalanları boşalt,
+    /// bütçe kadar yeni chunk üret (M11).
+    fn stream_chunks(&mut self) {
+        let cam = self.camera.pos;
+        let evicted = self.manager.set_center(cam.x, cam.z);
+        for pos in &evicted {
+            self.world.remove(pos);
+            self.chunk_gpu.remove(pos);
+        }
+        for pos in self.manager.pending() {
+            let chunk = self.gen.generate(pos);
+            let meshes = build_chunk_meshes(&chunk, &self.atlas);
+            self.chunk_gpu.insert(pos, ChunkGpu::upload(&self.device, &meshes));
+            self.world.insert(pos, chunk);
+            self.manager.mark_loaded(pos);
+        }
     }
 
     fn update(&mut self) {
         let dt = self.last.elapsed().as_secs_f32().min(0.1);
         self.last = Instant::now();
+
+        // M11: frame başına chunk akışı (bütçe: STREAM_BUDGET)
+        self.stream_chunks();
+
         let speed = 24.0 * dt;
         if self.keys.contains(&KeyCode::KeyW) {
             self.camera.move_forward(speed);
@@ -694,8 +741,10 @@ impl State {
         if elapsed >= 0.5 {
             let fps = (self.fps_frames as f32 / elapsed) as u32;
             self.window.set_title(&format!(
-                "Craftya | {} FPS | slot {} | WASD uçuş, sol tık kır, sağ tık koy",
+                "Craftya | {} FPS | chunk {}/{} | slot {} | WASD uçuş, sol tık kır, sağ tık koy",
                 fps,
+                self.manager.loaded_count(),
+                self.manager.desired_count(),
                 self.inventory.selected + 1
             ));
             self.fps_frames = 0;
@@ -758,12 +807,19 @@ impl State {
             pass.set_pipeline(&self.pipeline_opaque);
             pass.set_bind_group(0, &self.uniform_opaque_bg, &[]);
             pass.set_bind_group(1, &self.atlas_bg, &[]);
-            pass.set_vertex_buffer(0, self.vb_opaque.slice(..));
-            pass.set_index_buffer(self.ib_opaque.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..self.n_opaque, 0, 0..1);
+            // Parçacıklı çizim: chunk başına tek draw (M11)
+            for g in self.chunk_gpu.values() {
+                if g.n_opaque == 0 {
+                    continue;
+                }
+                pass.set_vertex_buffer(0, g.vb_opaque.slice(..));
+                pass.set_index_buffer(g.ib_opaque.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..g.n_opaque, 0, 0..1);
+            }
         }
-        // 2) su geçiş (harmanlanmış, derinlik yazmasız)
-        if self.n_water > 0 {
+        // 2) su geçış (derinlik yazmasız; uzak (Far) chunk'larda LOD ile atlanır)
+        let any_water = self.chunk_gpu.values().any(|g| g.n_water > 0);
+        if any_water {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("water-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -788,9 +844,22 @@ impl State {
             pass.set_pipeline(&self.pipeline_water);
             pass.set_bind_group(0, &self.uniform_water_bg, &[]);
             pass.set_bind_group(1, &self.water_bg, &[]);
-            pass.set_vertex_buffer(0, self.vb_water.slice(..));
-            pass.set_index_buffer(self.ib_water.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..self.n_water, 0, 0..1);
+            let cam = self.camera.pos;
+            for (pos, g) in &self.chunk_gpu {
+                if g.n_water == 0 {
+                    continue;
+                }
+                // LOD: uzak chunk'ların su geçişi atlanır (M11)
+                let dx = (pos.0 as f32 + 0.5) * 16.0 - cam.x;
+                let dz = (pos.1 as f32 + 0.5) * 16.0 - cam.z;
+                let dist_chunks = (dx * dx + dz * dz).sqrt() / 16.0;
+                if lod_level_for_distance(dist_chunks) == LodLevel::Far {
+                    continue;
+                }
+                pass.set_vertex_buffer(0, g.vb_water.slice(..));
+                pass.set_index_buffer(g.ib_water.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..g.n_water, 0, 0..1);
+            }
         }
         self.queue.submit(Some(encoder.finish()));
         frame.present();
@@ -818,14 +887,12 @@ pub async fn run_app() -> Result<(), Box<dyn std::error::Error>> {
     let assets = AssetIndex::load(&assets_root)?;
     let atlas = build_atlas(&assets)?;
     let strip: StripTexture = load_strip(&assets, "block/water_still.png")?;
-    let world = generate_world();
     println!(
-        "Craftya hazır | assets: {} | su kareleri: {} | dünya: 4×4 chunk",
-        assets_root, strip.frames
+        "Craftya hazır | assets: {} | su kareleri: {} | yarıçap {} chunk (akışlı)",
+        assets_root, strip.frames, CHUNK_RADIUS
     );
 
-    let mut state =
-        pollster::block_on(State::new(window.clone(), atlas, &strip, world))?;
+    let mut state = pollster::block_on(State::new(window.clone(), atlas, &strip))?;
     state.water_frame_count = strip.frames;
 
     event_loop.run(move |event, elwt| {

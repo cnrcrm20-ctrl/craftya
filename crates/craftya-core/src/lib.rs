@@ -11,6 +11,8 @@ pub mod chunk_diff;
 pub mod crafting;
 pub mod entity;
 pub mod inventory;
+pub mod lod;
+pub mod manager;
 pub mod nbt;
 pub mod paletted;
 pub mod raycast;
@@ -22,4 +24,6 @@ pub use chunk::{
 };
 pub use chunk_diff::{diff_chunks, diff_report, ChunkDiff};
 pub use entity::{Entity, EntityId, EntityKind, EntityStore};
+pub use lod::{lod_level_for_distance, LodLevel, FAR_DISTANCE_CHUNKS};
+pub use manager::ChunkManager;
 pub use paletted::PalettedContainer;

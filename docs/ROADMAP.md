@@ -19,9 +19,9 @@ Aynı dünya, aynı protokol, native performans (mobilde 60+ FPS, PC'de 700+ FPS
 | M7 Multiplayer: hareket, entity, oyuncular | ✅ Tamamlandı (protokol + entity store; canlı sunucu doğrulama açık) |
 | Ses paketi (vanilla-aktif mp3) | ✅ 595 dosya + sounds.json (1608 olay) |
 | M8 Android hedefi + dokunmatik kontroller | ⬜ |
-| M9 Microsoft girişi + skin | ⬜ |
-| M10 Native mod sistemi | ⬜ |
-| M11 LOD (1024 chunk görüş) + performans | ⬜ |
+| M9 Microsoft girişi + skin | ✅ Tamamlandı (device-code → XBL → XSTS → MC; offline mock tam akış) |
+| M10 Native mod sistemi | ✅ Tamamlandı (Fabric json/zip/semver + otomatik SDK adaptasyonu + dlopen ABI) |
+| M11 LOD (1024 chunk görüş) + performans | ✅ Tamamlandı (ChunkManager akış r=16 → 1089 chunk, frame bütçesi, Far→su atla; FPS ölçümü M8'de) |
 
 ## M0 — Tamamlandı ✅
 
