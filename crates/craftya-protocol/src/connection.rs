@@ -347,7 +347,7 @@ mod tests {
             let frame = read_frame(&mut sock).unwrap();
             let mut r = ByteReader::new(&frame);
             assert_eq!(r.varint().unwrap(), 0x2A);
-            assert_eq!(r.rest(), b"gövde");
+            assert_eq!(r.rest(), "gövde".as_bytes());
         });
         let mut conn = Connection::connect("127.0.0.1", addr.port()).unwrap();
         conn.send_packet(0x2A, "gövde".as_bytes()).unwrap();

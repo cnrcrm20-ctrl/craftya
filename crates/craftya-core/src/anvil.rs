@@ -72,7 +72,11 @@ pub fn chunk_to_nbt(
             Value::List(TagType::Compound, pal_items),
         );
         if let Some(d) = data {
-            block_states.insert("data".to_string(), Value::LongArray(d));
+            // NBT LongArray i64 ister; paletted katman u64 kullanır.
+            block_states.insert(
+                "data".to_string(),
+                Value::LongArray(d.into_iter().map(|v| v as i64).collect()),
+            );
         }
 
         let mut biomes = BTreeMap::new();
@@ -175,6 +179,8 @@ pub fn chunk_from_nbt(root: &Value, reg: &BlockRegistry) -> Result<Chunk, AnvilE
             if data.len() != expected {
                 return Err(AnvilError::BadFormat("data uzunluğu paletle uyuşmuyor"));
             }
+            // NBT LongArray i64; paletted katman u64 ister.
+            let data: Vec<u64> = data.into_iter().map(|v| v as u64).collect();
             chunk.sections[idx].blocks =
                 PalettedContainer::from_network(bits, ids, data, SECTION_VOLUME, 4, 8);
         }

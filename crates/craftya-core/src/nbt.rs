@@ -207,11 +207,11 @@ impl<'a> Cursor<'a> {
     }
 
     fn f32(&mut self) -> Result<f32, NbtError> {
-        Ok(f32::from_bits((self.i32()? as u32)))
+        Ok(f32::from_bits(self.i32()? as u32))
     }
 
     fn f64(&mut self) -> Result<f64, NbtError> {
-        Ok(f64::from_bits((self.i64()? as u64)))
+        Ok(f64::from_bits(self.i64()? as u64))
     }
 
     fn bytes(&mut self, n: usize) -> Result<&'a [u8], NbtError> {
