@@ -6,6 +6,9 @@ members = [
     "crates/craftya-protocol",
     "crates/craftya-assets",
     "crates/craftya-render",
+    "crates/craftya-mod-api",
+    "crates/craftya-mods",
+    "crates/hello-native-mod",
 ]
 
 [workspace.package]

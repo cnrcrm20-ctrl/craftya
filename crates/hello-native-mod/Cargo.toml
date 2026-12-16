@@ -1,0 +1,12 @@
+[package]
+name = "hello-native-mod"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Örnek native Craftya modu (cdylib) — yükleyici entegrasyon testi"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+craftya-mod-api = { path = "../craftya-mod-api" }
