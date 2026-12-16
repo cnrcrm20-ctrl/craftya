@@ -60,6 +60,7 @@ mod tests {
     use std::os::raw::c_char;
 
     extern "C" fn dummy_tick(_user_data: *mut c_void) {}
+    extern "C" fn dummy_register(_user_data: *mut c_void, _cb: TickFn) {}
     extern "C" fn dummy_log(_user_data: *mut c_void, _level: u32, _msg: *const c_char) {}
 
     #[test]
@@ -73,7 +74,7 @@ mod tests {
         let h = HostApi {
             abi_version: 99,
             user_data: std::ptr::null_mut(),
-            register_tick: dummy_tick,
+            register_tick: dummy_register,
             log: dummy_log,
         };
         assert_eq!(craftya_mod_init(&h), -2);
