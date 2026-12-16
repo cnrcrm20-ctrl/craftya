@@ -243,11 +243,11 @@ mod tests {
     #[test]
     fn fully_surrounded_block_emits_nothing() {
         let mut chunk = Chunk::new_air(ChunkPos::new(0, 0));
-        let (x, y, z) = (5, 100, 5);
-        chunk.set_block(x, y, z, 1);
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                for dz in -1..=1 {
+        let (x, y, z) = (5i32, 100, 5i32);
+        chunk.set_block(x as usize, y, z as usize, 1);
+        for dx in -1i32..=1 {
+            for dy in -1i32..=1 {
+                for dz in -1i32..=1 {
                     if dx != 0 || dy != 0 || dz != 0 {
                         chunk.set_block((x + dx) as usize, y + dy, (z + dz) as usize, 1);
                     }
