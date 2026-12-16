@@ -14,8 +14,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 pub mod png;
+pub mod sounds;
 
 pub use png::{decode_png, resample_nearest, PngError, PngImage};
+pub use sounds::SoundIndex;
 
 /// PNG imzası (8 bayt).
 pub const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n'];

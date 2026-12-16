@@ -118,6 +118,119 @@ impl<'a> ByteReader<'a> {
         String::from_utf8(bytes.to_vec())
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "geçersiz UTF-8"))
     }
+
+    pub fn i8(&mut self) -> io::Result<i8> {
+        Ok(self.u8()? as i8)
+    }
+
+    pub fn i16(&mut self) -> io::Result<i16> {
+        let b = self.take(2)?;
+        Ok(i16::from_be_bytes([b[0], b[1]]))
+    }
+
+    pub fn f32(&mut self) -> io::Result<f32> {
+        let b = self.take(4)?;
+        Ok(f32::from_be_bytes(b.try_into().unwrap()))
+    }
+
+    pub fn f64(&mut self) -> io::Result<f64> {
+        let b = self.take(8)?;
+        Ok(f64::from_be_bytes(b.try_into().unwrap()))
+    }
+
+    pub fn bool(&mut self) -> io::Result<bool> {
+        Ok(self.u8()? != 0)
+    }
+
+    /// 1.14+ BlockPos: 64-bit paketli koordinat → (x, y, z).
+    /// Düzen: x (26 bit, üstte) | z (26 bit, orta) | y (12 bit, altta).
+    pub fn position(&mut self) -> io::Result<(i32, i32, i32)> {
+        let v = self.i64()?;
+        let x = (v >> 38) as i32;
+        let y = ((v << 52) >> 52) as i32;
+        let z = ((v << 26) >> 38) as i32;
+        Ok((x, y, z))
+    }
+}
+
+/// Paket gövdesi yazıcı — serverbound paketleri kurmak için.
+#[derive(Default)]
+pub struct ByteWriter {
+    data: Vec<u8>,
+}
+
+impl ByteWriter {
+    pub fn new() -> Self {
+        Self { data: Vec::new() }
+    }
+
+    pub fn u8(&mut self, v: u8) {
+        self.data.push(v);
+    }
+
+    pub fn i8(&mut self, v: i8) {
+        self.data.push(v as u8);
+    }
+
+    pub fn u16(&mut self, v: u16) {
+        self.data.extend_from_slice(&v.to_be_bytes());
+    }
+
+    pub fn i16(&mut self, v: i16) {
+        self.data.extend_from_slice(&v.to_be_bytes());
+    }
+
+    pub fn i32(&mut self, v: i32) {
+        self.data.extend_from_slice(&v.to_be_bytes());
+    }
+
+    pub fn i64(&mut self, v: i64) {
+        self.data.extend_from_slice(&v.to_be_bytes());
+    }
+
+    pub fn f32(&mut self, v: f32) {
+        self.data.extend_from_slice(&v.to_be_bytes());
+    }
+
+    pub fn f64(&mut self, v: f64) {
+        self.data.extend_from_slice(&v.to_be_bytes());
+    }
+
+    pub fn bool(&mut self, v: bool) {
+        self.data.push(v as u8);
+    }
+
+    pub fn varint(&mut self, v: i32) {
+        write_varint(&mut self.data, v);
+    }
+
+    pub fn string(&mut self, s: &str) {
+        crate::varint::write_string(&mut self.data, s);
+    }
+
+    pub fn bytes(&mut self, b: &[u8]) {
+        self.data.extend_from_slice(b);
+    }
+
+    pub fn uuid(&mut self, u: &[u8; 16]) {
+        self.data.extend_from_slice(u);
+    }
+
+    /// BlockPos paketleme — `ByteReader::position` ile ters işlem.
+    pub fn position(&mut self, x: i32, y: i32, z: i32) {
+        let v = ((x as i64 & 0x3FFFFFF) << 38)
+            | ((z as i64 & 0x3FFFFFF) << 12)
+            | (y as i64 & 0xFFF);
+        self.i64(v);
+    }
+
+    pub fn into_vec(self) -> Vec<u8> {
+        self.data
+    }
+
+    pub fn as_slice(&self) -> &[u8] {
+        &self.data
+    }
 }
 
 #[cfg(test)]

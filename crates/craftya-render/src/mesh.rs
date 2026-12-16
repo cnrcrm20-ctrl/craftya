@@ -1,9 +1,15 @@
 //! Chunk → üçgen mesh üretimi: görünmeyen yüzleri eleme (face culling),
 //! atlas UV'leri ve yüz başına basit aydınlatma.
+//!
+//! M5b: Mesh'ler OPACİT ve SU olarak ayrılır — su kendi animasyonlu
+//! şerit dokusuyla ayrı (harmanlanmış) geçişte çizilir.
 
 use craftya_core::{Chunk, MAX_Y, MIN_Y};
 
 use crate::texture_map::{uv_rect, Atlas, FaceClass};
+
+/// Su blok state id'si.
+pub const WATER_STATE: u16 = 9999;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -17,6 +23,24 @@ pub struct Vertex {
 pub struct Mesh {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
+}
+
+/// Chunk mesh'i: opak + su ayrımı.
+#[derive(Debug, Default)]
+pub struct ChunkMeshes {
+    pub opaque: Mesh,
+    pub water: Mesh,
+}
+
+impl ChunkMeshes {
+    /// Testler/ basit kullanım için iki mesh'i birleştirir.
+    pub fn combined(self) -> Mesh {
+        merge_meshes(vec![self.opaque, self.water])
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.opaque.vertices.is_empty() && self.water.vertices.is_empty()
+    }
 }
 
 struct Face {
@@ -77,11 +101,10 @@ fn neighbor_state(chunk: &Chunk, lx: i32, y: i32, lz: i32, dir: [i32; 3]) -> u16
 /// - Su: sadece havaya bakan yüzü çizilir (iç/dış su yüzeyleri elelenir).
 /// - Katı: hava VEYA su komşusunda yüz çizilir (su altı bloklar görünür).
 fn face_visible(current: u16, neighbor: u16) -> bool {
-    const WATER: u16 = 9999;
-    if current == WATER {
+    if current == WATER_STATE {
         neighbor == 0
     } else {
-        neighbor == 0 || neighbor == WATER
+        neighbor == 0 || neighbor == WATER_STATE
     }
 }
 
@@ -96,12 +119,13 @@ fn face_class(dir: [i32; 3]) -> FaceClass {
 }
 
 /// Bir chunk'ın mesh'ini üretir (chunk dünya koordinatına göre kaydırılır).
-pub fn build_chunk_mesh(chunk: &Chunk, atlas: &Atlas) -> Mesh {
+/// Su yüzeleri ayrı `water` mesh'ine, UV'ler YEREL kare uzayında (0..1) gider.
+pub fn build_chunk_meshes(chunk: &Chunk, atlas: &Atlas) -> ChunkMeshes {
     let (ox, _, oz) = {
         let (x, z) = chunk.pos.origin_block();
         (x as f32, 0.0, z as f32)
     };
-    let mut mesh = Mesh::default();
+    let mut out = ChunkMeshes::default();
 
     for y in MIN_Y..MAX_Y {
         for lz in 0..16 {
@@ -110,18 +134,28 @@ pub fn build_chunk_mesh(chunk: &Chunk, atlas: &Atlas) -> Mesh {
                 if cur == 0 {
                     continue;
                 }
+                let is_water = cur == WATER_STATE;
                 for face in FACES.iter() {
                     let nb = neighbor_state(chunk, lx, y, lz, face.dir);
                     if !face_visible(cur, nb) {
                         continue;
                     }
-                    let rect = uv_rect(cur, face_class(face.dir), atlas);
-                    let base = mesh.vertices.len() as u32;
+                    let rect = if is_water {
+                        [0.0, 0.0, 1.0, 1.0]
+                    } else {
+                        uv_rect(cur, face_class(face.dir), atlas)
+                    };
+                    let target = if is_water {
+                        &mut out.water
+                    } else {
+                        &mut out.opaque
+                    };
+                    let base = target.vertices.len() as u32;
                     for (ci, corner) in face.corners.iter().enumerate() {
                         let cu = CORNER_UV[ci];
                         let u = rect[0] + cu[0] * (rect[2] - rect[0]);
                         let v = rect[1] + cu[1] * (rect[3] - rect[1]);
-                        mesh.vertices.push(Vertex {
+                        target.vertices.push(Vertex {
                             position: [
                                 ox + lx as f32 + corner[0],
                                 y as f32 + corner[1],
@@ -131,13 +165,28 @@ pub fn build_chunk_mesh(chunk: &Chunk, atlas: &Atlas) -> Mesh {
                             light: face.light,
                         });
                     }
-                    mesh.indices
+                    target
+                        .indices
                         .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
                 }
             }
         }
     }
-    mesh
+    out
+}
+
+/// Birden fazla chunk'ın mesh'ini birleştirir (opak/su ayrı kalır).
+pub fn merge_chunk_meshes(parts: Vec<ChunkMeshes>) -> ChunkMeshes {
+    let mut opaque = Vec::with_capacity(parts.len());
+    let mut water = Vec::with_capacity(parts.len());
+    for p in parts {
+        opaque.push(p.opaque);
+        water.push(p.water);
+    }
+    ChunkMeshes {
+        opaque: merge_meshes(opaque),
+        water: merge_meshes(water),
+    }
 }
 
 /// Birden fazla chunk'ı tek mesh'e birleştirir.
@@ -158,8 +207,6 @@ mod tests {
     use craftya_core::ChunkPos;
 
     fn test_atlas() -> Atlas {
-        // Boş AssetIndex ile atlas doku bulamaz → ama mesh testleri UV'den
-        // bağımsız sayıları doğrular. Gerçek atlas integrasyon testi aşağıda.
         build_atlas(&craftya_assets::AssetIndex::load("/tmp/craftya-atlas-yok").unwrap())
             .unwrap_or_else(|_| Atlas::placeholder())
     }
@@ -167,19 +214,17 @@ mod tests {
     #[test]
     fn empty_chunk_has_no_geometry() {
         let chunk = Chunk::new_air(ChunkPos::new(0, 0));
-        let mesh = build_chunk_mesh(&chunk, &test_atlas());
-        assert!(mesh.vertices.is_empty());
-        assert!(mesh.indices.is_empty());
+        let m = build_chunk_meshes(&chunk, &test_atlas());
+        assert!(m.is_empty());
     }
 
     #[test]
     fn single_block_emits_six_faces() {
         let mut chunk = Chunk::new_air(ChunkPos::new(0, 0));
-        chunk.set_block(8, 100, 8, 1); // ortada taş
-        let mesh = build_chunk_mesh(&chunk, &test_atlas());
+        chunk.set_block(8, 100, 8, 1);
+        let mesh = build_chunk_meshes(&chunk, &test_atlas()).combined();
         assert_eq!(mesh.vertices.len(), 6 * 4, "6 yüz × 4 köşe");
         assert_eq!(mesh.indices.len(), 6 * 6, "6 yüz × 6 indeks");
-        // Konumlar chunk yerel + (8,100,8) etrafında
         for v in &mesh.vertices {
             assert!(v.position[1] >= 100.0 && v.position[1] <= 101.0);
             assert!(v.light > 0.0 && v.light <= 1.0);
@@ -190,9 +235,8 @@ mod tests {
     fn adjacent_blocks_cull_shared_faces() {
         let mut chunk = Chunk::new_air(ChunkPos::new(0, 0));
         chunk.set_block(8, 100, 8, 1);
-        chunk.set_block(8, 101, 8, 1); // üst üste
-        let mesh = build_chunk_mesh(&chunk, &test_atlas());
-        // 12 yüz − 2 paylaşilan = 10
+        chunk.set_block(8, 101, 8, 1);
+        let mesh = build_chunk_meshes(&chunk, &test_atlas()).combined();
         assert_eq!(mesh.vertices.len(), 10 * 4, "paylaşılan yüzler elenmeli");
     }
 
@@ -210,19 +254,32 @@ mod tests {
                 }
             }
         }
-        let mesh = build_chunk_mesh(&chunk, &test_atlas());
-        // 7 blok: merkez 0, komşuların dışa bakan 5'er yüzü → 6×5 = 30
+        let mesh = build_chunk_meshes(&chunk, &test_atlas()).combined();
         assert_eq!(mesh.vertices.len(), 30 * 4, "tam gömülü blok yüz üretmez");
     }
 
     #[test]
-    fn water_rule_culls_water_water_faces() {
+    fn water_goes_to_water_mesh_with_local_uv() {
         let mut chunk = Chunk::new_air(ChunkPos::new(0, 0));
-        chunk.set_block(8, 100, 8, 9999); // su
-        chunk.set_block(9, 100, 8, 9999); // bitişik su
-        let mesh = build_chunk_mesh(&chunk, &test_atlas());
-        // İki su bloğu: birbirine bakan yüzler elenir → 6+6−2 = 10 yüz
-        assert_eq!(mesh.vertices.len(), 10 * 4);
+        chunk.set_block(8, 100, 8, WATER_STATE);
+        chunk.set_block(9, 100, 8, WATER_STATE);
+        let m = build_chunk_meshes(&chunk, &test_atlas());
+        assert!(m.opaque.vertices.is_empty(), "su opak mesh'e girmemeli");
+        // İki su bloğu: birbirine bakan yüzler elenir → 10 yüz
+        assert_eq!(m.water.vertices.len(), 10 * 4);
+        // UV'ler yerel kare uzayında
+        for v in &m.water.vertices {
+            assert!((0.0..=1.0).contains(&v.uv[0]) && (0.0..=1.0).contains(&v.uv[1]));
+        }
+    }
+
+    #[test]
+    fn glass_is_opaque_pass_cutout() {
+        let mut chunk = Chunk::new_air(ChunkPos::new(0, 0));
+        chunk.set_block(8, 100, 8, 9994); // cam → discard ile opak geçişte
+        let m = build_chunk_meshes(&chunk, &test_atlas());
+        assert_eq!(m.opaque.vertices.len(), 6 * 4);
+        assert!(m.water.vertices.is_empty());
     }
 
     #[test]
@@ -232,14 +289,17 @@ mod tests {
         let mut b = Chunk::new_air(ChunkPos::new(1, 0));
         b.set_block(1, 50, 1, 1);
         let atlas = test_atlas();
-        let m1 = build_chunk_mesh(&a, &atlas);
-        let m2 = build_chunk_mesh(&b, &atlas);
-        let v1 = m1.vertices.len();
-        let merged = merge_meshes(vec![m1, m2]);
-        assert_eq!(merged.vertices.len(), v1 * 2);
-        assert!(merged.indices.iter().all(|&i| (i as usize) < merged.vertices.len()));
-        // İkinci chunk x=16 kaydırılmış olmalı
+        let m1 = build_chunk_meshes(&a, &atlas);
+        let v1 = m1.opaque.vertices.len();
+        let merged = merge_chunk_meshes(vec![m1, build_chunk_meshes(&b, &atlas)]);
+        assert_eq!(merged.opaque.vertices.len(), v1 * 2);
+        assert!(merged
+            .opaque
+            .indices
+            .iter()
+            .all(|&i| (i as usize) < merged.opaque.vertices.len()));
         let max_x = merged
+            .opaque
             .vertices
             .iter()
             .map(|v| v.position[0])

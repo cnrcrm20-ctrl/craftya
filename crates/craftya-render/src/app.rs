@@ -1,25 +1,36 @@
-//! wgpu + winit pencere uygulaması: dünya mesh'i, atlas dokusu, uçuş kamerası.
+//! wgpu + winit pencere uygulaması: dünya mesh'i, atlas + animasyonlu su,
+//! uçuş kamerası, kırma/yerleştirme (M6) ve FPS başlığı (M5b).
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
 use craftya_assets::AssetIndex;
-use craftya_core::ChunkPos;
+use craftya_core::inventory::Inventory;
+use craftya_core::raycast::raycast;
+use craftya_core::{Chunk, ChunkPos, MAX_Y, MIN_Y};
 use craftya_worldgen::overworld::Overworld;
 use craftya_worldgen::WorldGenerator;
+use glam::Mat4;
 use wgpu::util::DeviceExt;
-use winit::event::{DeviceEvent, ElementState, Event, KeyEvent, WindowEvent};
+use winit::event::{DeviceEvent, ElementState, Event, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Window, WindowBuilder};
 
 use crate::camera::Camera;
-use crate::mesh::{build_chunk_mesh, merge_meshes, Mesh};
-use crate::texture_map::{build_atlas, Atlas};
+use crate::mesh::{build_chunk_meshes, merge_chunk_meshes, ChunkMeshes, Vertex};
+use crate::texture_map::{build_atlas, load_strip, Atlas, StripTexture};
+
+/// Hotbar'daki öğeler (blok state id'leri) — 1-9 tuşları.
+const HOTBAR_ITEMS: [u16; 9] = [1, 4, 9998, 14, 15, 9997, 9996, 9994, 9995];
 
 const SHADER: &str = r#"
-struct Uniforms { view_proj: mat4x4<f32> };
+struct Uniforms {
+    view_proj: mat4x4<f32>,
+    time: f32,
+    frames: f32,
+};
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(1) @binding(0) var t_diffuse: texture_2d<f32>;
 @group(1) @binding(1) var s_diffuse: sampler;
@@ -38,8 +49,14 @@ struct VsOut {
 @vertex
 fn vs(in: VsIn) -> VsOut {
     var out: VsOut;
+    var uv = in.uv;
+    // Animasyonlu şerit (su): frames>0 ise kareyi zamana göre kaydır.
+    if (u.frames > 0.5) {
+        let frame = floor(mod(u.time * 8.0, u.frames));
+        uv.y = (frame + uv.y) / u.frames;
+    }
     out.clip = u.view_proj * vec4<f32>(in.position, 1.0);
-    out.uv = in.uv;
+    out.uv = uv;
     out.light = in.light;
     return out;
 }
@@ -64,37 +81,63 @@ fn resolve_assets_root() -> String {
     "assets".to_string()
 }
 
+type World = HashMap<ChunkPos, Chunk>;
+
 /// 4×4 chunk'lık test dünyası (seed sabit).
-fn build_world(atlas: &Atlas) -> Mesh {
+fn generate_world() -> World {
     let gen = Overworld::new(42);
-    let parts: Vec<Mesh> = (-2..2)
-        .flat_map(|cx| (-2..2).map(move |cz| (cx, cz)))
-        .map(|(cx, cz)| {
-            let chunk = gen.generate(ChunkPos::new(cx, cz));
-            build_chunk_mesh(&chunk, atlas)
-        })
-        .collect();
-    merge_meshes(parts)
+    let mut world = World::new();
+    for cx in -2..2 {
+        for cz in -2..2 {
+            let pos = ChunkPos::new(cx, cz);
+            world.insert(pos, gen.generate(pos));
+        }
+    }
+    world
+}
+
+fn build_world_meshes(world: &World, atlas: &Atlas) -> ChunkMeshes {
+    let parts: Vec<ChunkMeshes> = world.values().map(|c| build_chunk_meshes(c, atlas)).collect();
+    merge_chunk_meshes(parts)
 }
 
 struct State {
+    window: Arc<Window>,
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     depth_view: wgpu::TextureView,
-    pipeline: wgpu::RenderPipeline,
-    vertex_buffer: wgpu::Buffer,
-    index_buffer: wgpu::Buffer,
-    index_count: u32,
-    uniform_buffer: wgpu::Buffer,
-    uniform_bg: wgpu::BindGroup,
-    texture_bg: wgpu::BindGroup,
+    pipeline_opaque: wgpu::RenderPipeline,
+    pipeline_water: wgpu::RenderPipeline,
+    vb_opaque: wgpu::Buffer,
+    ib_opaque: wgpu::Buffer,
+    n_opaque: u32,
+    vb_water: wgpu::Buffer,
+    ib_water: wgpu::Buffer,
+    n_water: u32,
+    uniform_opaque: wgpu::Buffer,
+    uniform_opaque_bg: wgpu::BindGroup,
+    uniform_water: wgpu::Buffer,
+    uniform_water_bg: wgpu::BindGroup,
+    atlas_bg: wgpu::BindGroup,
+    water_bg: wgpu::BindGroup,
     camera: Camera,
-    keys: HashSet<KeyCode>,
+    world: World,
+    atlas: Atlas,
+    inventory: Inventory,
+    keys: HashSet_,
     grabbed: bool,
     last: Instant,
+    started: Instant,
+    fps_frames: u32,
+    fps_last: Instant,
+    /// Su şeridi kare sayısı (animasyon için; 0 = animasyon yok).
+    water_frame_count: u32,
 }
+
+/// Tuş seti (std HashSet yerine yer tutucu — sadece contains/insert/remove).
+type HashSet_ = std::collections::HashSet<KeyCode>;
 
 fn create_depth(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
     device
@@ -115,8 +158,34 @@ fn create_depth(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Texture
         .create_view(&Default::default())
 }
 
+/// Satır padding'li (256) doku yüklemesi.
+fn padded_upload_bytes(rgba: &[u8], width: u32, height: u32) -> (Vec<u8>, u32) {
+    let stride = ((width * 4 + 255) / 256) * 256;
+    let mut padded = vec![0u8; (stride * height) as usize];
+    for y in 0..height {
+        let src = (y * width * 4) as usize;
+        let dst = (y * stride) as usize;
+        let row = (width * 4) as usize;
+        padded[dst..dst + row].copy_from_slice(&rgba[src..src + row]);
+    }
+    (padded, stride)
+}
+
+fn write_uniform(queue: &wgpu::Queue, buf: &wgpu::Buffer, vp: Mat4, time: f32, frames: f32) {
+    let mut data = [0f32; 20];
+    data[..16].copy_from_slice(&vp.to_cols_array());
+    data[16] = time;
+    data[17] = frames;
+    queue.write_buffer(buf, 0, bytemuck::cast_slice(&data));
+}
+
 impl State {
-    async fn new(window: Arc<Window>, mesh: &Mesh, atlas: &Atlas) -> Result<State, String> {
+    async fn new(
+        window: Arc<Window>,
+        atlas: Atlas,
+        strip: &StripTexture,
+        world: World,
+    ) -> Result<State, String> {
         let size = window.inner_size();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::all(),
@@ -165,7 +234,7 @@ impl State {
         surface.configure(&device, &config);
         let depth_view = create_depth(&device, config.width, config.height);
 
-        // --- Uniform ---
+        // ── Uniform düzeni ──
         let uniform_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("uniform-bgl"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -179,26 +248,31 @@ impl State {
                 count: None,
             }],
         });
-        let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("uniform"),
-            size: 64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let uniform_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("uniform-bg"),
-            layout: &uniform_bgl,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &uniform_buffer,
-                    offset: 0,
-                    size: None,
-                }),
-            }],
-        });
+        let make_uniform = |label: &str| {
+            let buf = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: 80, // mat4 (64) + time + frames + padding
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout: &uniform_bgl,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &buf,
+                        offset: 0,
+                        size: None,
+                    }),
+                }],
+            });
+            (buf, bg)
+        };
+        let (uniform_opaque, uniform_opaque_bg) = make_uniform("uniform-opaque");
+        let (uniform_water, uniform_water_bg) = make_uniform("uniform-water");
 
-        // --- Atlas dokusu ---
+        // ── Atlas dokusu ──
         let texture_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("texture-bgl"),
             entries: &[
@@ -220,74 +294,100 @@ impl State {
                 },
             ],
         });
-        let stride = ((atlas.width * 4 + 255) / 256) * 256;
-        let mut padded = vec![0u8; (stride * atlas.height) as usize];
-        for y in 0..atlas.height {
-            let src = (y * atlas.width * 4) as usize;
-            let dst = (y * stride) as usize;
-            let row = (atlas.width * 4) as usize;
-            padded[dst..dst + row].copy_from_slice(&atlas.rgba[src..src + row]);
-        }
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("atlas"),
-            size: wgpu::Extent3d {
-                width: atlas.width,
-                height: atlas.height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        queue.write_texture(
-            wgpu::ImageCopyTexture {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            &padded,
-            wgpu::ImageDataLayout {
-                offset: 0,
-                bytes_per_row: Some(stride),
-                rows_per_image: Some(atlas.height),
-            },
-            wgpu::Extent3d {
-                width: atlas.width,
-                height: atlas.height,
-                depth_or_array_layers: 1,
-            },
+        let make_texture = |device: &wgpu::Device,
+                           queue: &wgpu::Queue,
+                           label: &str,
+                           rgba: &[u8],
+                           w: u32,
+                           h: u32|
+         -> (wgpu::TextureView, wgpu::Sampler) {
+            let (padded, stride) = padded_upload_bytes(rgba, w, h);
+            let tex = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            queue.write_texture(
+                wgpu::ImageCopyTexture {
+                    texture: &tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &padded,
+                wgpu::ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(stride),
+                    rows_per_image: Some(h),
+                },
+                wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+            );
+            let view = tex.create_view(&Default::default());
+            let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some(label),
+                address_mode_u: wgpu::AddressMode::ClampToEdge,
+                address_mode_v: wgpu::AddressMode::ClampToEdge,
+                address_mode_w: wgpu::AddressMode::ClampToEdge,
+                mag_filter: wgpu::FilterMode::Nearest,
+                min_filter: wgpu::FilterMode::Nearest,
+                mipmap_filter: wgpu::FilterMode::Nearest,
+                ..Default::default()
+            });
+            (view, sampler)
+        };
+        let (atlas_view, atlas_sampler) =
+            make_texture(&device, &queue, "atlas", &atlas.rgba, atlas.width, atlas.height);
+        let (water_view, water_sampler) = make_texture(
+            &device,
+            &queue,
+            "water-strip",
+            &strip.rgba,
+            strip.width,
+            strip.height,
         );
-        let texture_view = texture.create_view(&Default::default());
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("sampler"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            address_mode_w: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
-            mipmap_filter: wgpu::FilterMode::Nearest,
-            ..Default::default()
-        });
-        let texture_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("texture-bg"),
+        let atlas_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("atlas-bg"),
             layout: &texture_bgl,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&texture_view),
+                    resource: wgpu::BindingResource::TextureView(&atlas_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
+                    resource: wgpu::BindingResource::Sampler(&atlas_sampler),
+                },
+            ],
+        });
+        let water_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("water-bg"),
+            layout: &texture_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&water_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&water_sampler),
                 },
             ],
         });
 
-        // --- Pipeline ---
+        // ── Pipeline (opak + su) ──
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("shader"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -297,84 +397,128 @@ impl State {
             bind_group_layouts: &[&uniform_bgl, &texture_bgl],
             push_constant_ranges: &[],
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: "vs",
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<crate::mesh::Vertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x3,
-                        1 => Float32x2,
-                        2 => Float32
-                    ],
-                }],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: "fs",
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: config.format,
-                    blend: Some(wgpu::BlendState::REPLACE),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+        let vertex_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Vertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32],
+        };
+        let make_pipeline = |label: &str, blend: Option<wgpu::BlendState>, depth_write: bool| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: "vs",
+                    buffers: &[vertex_layout.clone()],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: "fs",
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: config.format,
+                        blend: Some(blend.unwrap_or(wgpu::BlendState::REPLACE)),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    strip_index_format: None,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode: None,
+                    unclipped_depth: false,
+                    polygon_mode: wgpu::PolygonMode::Fill,
+                    conservative: false,
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: depth_write,
+                    depth_compare: wgpu::CompareFunction::Less,
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: 1,
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
+                multiview: None,
+            })
+        };
+        let pipeline_opaque = make_pipeline("opaque", None, true);
+        let pipeline_water = make_pipeline(
+            "water",
+            Some(wgpu::BlendState {
+                color: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::SrcAlpha,
+                    dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                    operation: wgpu::BlendOperation::Add,
+                },
+                alpha: wgpu::BlendComponent::OVER,
             }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                strip_index_format: None,
-                front_face: wgpu::FrontFace::Ccw,
-                cull_mode: None, // yüz yönü emniyeti: kapatık, hatalı winding'te bile görünür
-                unclipped_depth: false,
-                polygon_mode: wgpu::PolygonMode::Fill,
-                conservative: false,
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: true,
-                depth_compare: wgpu::CompareFunction::Less,
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: 1,
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
-            multiview: None,
-        });
+            false, // su derinlik yazmaz — saydamlık korunur
+        );
 
-        // --- Mesh tamponları ---
-        let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("vertex"),
-            contents: bytemuck::cast_slice(&mesh.vertices),
+        // ── Mesh tamponları ──
+        let meshes = build_world_meshes(&world, &atlas);
+        let vb_opaque = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("vb-opaque"),
+            contents: bytemuck::cast_slice(&meshes.opaque.vertices),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("index"),
-            contents: bytemuck::cast_slice(&mesh.indices),
+        let ib_opaque = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("ib-opaque"),
+            contents: bytemuck::cast_slice(&meshes.opaque.indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let vb_water = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("vb-water"),
+            contents: bytemuck::cast_slice(&meshes.water.vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let ib_water = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("ib-water"),
+            contents: bytemuck::cast_slice(&meshes.water.indices),
             usage: wgpu::BufferUsages::INDEX,
         });
 
+        // Hotbar'ı doldur
+        let mut inventory = Inventory::new();
+        for (i, &item) in HOTBAR_ITEMS.iter().enumerate() {
+            inventory.slots[i] = Some(craftya_core::inventory::ItemStack::new(item, 64));
+        }
+
         Ok(State {
+            window,
             surface,
             device,
             queue,
             config,
             depth_view,
-            pipeline,
-            vertex_buffer,
-            index_buffer,
-            index_count: mesh.indices.len() as u32,
-            uniform_buffer,
-            uniform_bg,
-            texture_bg,
+            pipeline_opaque,
+            pipeline_water,
+            vb_opaque,
+            ib_opaque,
+            n_opaque: meshes.opaque.indices.len() as u32,
+            vb_water,
+            ib_water,
+            n_water: meshes.water.indices.len() as u32,
+            uniform_opaque,
+            uniform_opaque_bg,
+            uniform_water,
+            uniform_water_bg,
+            atlas_bg,
+            water_bg,
             camera: Camera::new(glam::Vec3::new(0.0, 90.0, 40.0)),
-            keys: HashSet::new(),
+            world,
+            atlas,
+            inventory,
+            keys: HashSet_::new(),
             grabbed: false,
             last: Instant::now(),
+            started: Instant::now(),
+            fps_frames: 0,
+            fps_last: Instant::now(),
+            water_frame_count: 0,
         })
     }
 
@@ -391,6 +535,31 @@ impl State {
     fn key(&mut self, code: KeyCode, state: ElementState) {
         match state {
             ElementState::Pressed => {
+                // 1-9: hotbar seçimi
+                if let KeyCode::Digit1
+                | KeyCode::Digit2
+                | KeyCode::Digit3
+                | KeyCode::Digit4
+                | KeyCode::Digit5
+                | KeyCode::Digit6
+                | KeyCode::Digit7
+                | KeyCode::Digit8
+                | KeyCode::Digit9 = code
+                {
+                    let n = match code {
+                        KeyCode::Digit1 => 1,
+                        KeyCode::Digit2 => 2,
+                        KeyCode::Digit3 => 3,
+                        KeyCode::Digit4 => 4,
+                        KeyCode::Digit5 => 5,
+                        KeyCode::Digit6 => 6,
+                        KeyCode::Digit7 => 7,
+                        KeyCode::Digit8 => 8,
+                        _ => 9,
+                    };
+                    self.inventory.select(n - 1);
+                    return;
+                }
                 self.keys.insert(code);
             }
             ElementState::Released => {
@@ -403,6 +572,97 @@ impl State {
         if self.grabbed {
             self.camera.rotate(dx, dy);
         }
+    }
+
+    fn scroll(&mut self, dy: f32) {
+        if dy.abs() > 0.0 {
+            self.inventory.cycle_selected(if dy > 0.0 { 1 } else { -1 });
+        }
+    }
+
+    /// Sol tık: hedef bloğu kır.
+    fn break_block(&mut self) {
+        let eye = (self.camera.pos.x as f64, self.camera.pos.y as f64, self.camera.pos.z as f64);
+        let f = self.camera.forward();
+        let Some(hit) = raycast(&self.world, eye, (f.x as f64, f.y as f64, f.z as f64), 6.0)
+        else {
+            return;
+        };
+        if hit.y < MIN_Y || hit.y >= MAX_Y {
+            return;
+        }
+        let (cx, cz) = (hit.x.div_euclid(16), hit.z.div_euclid(16));
+        let Some(chunk) = self.world.get_mut(&ChunkPos::new(cx, cz)) else {
+            return;
+        };
+        let lx = hit.x.rem_euclid(16) as usize;
+        let lz = hit.z.rem_euclid(16) as usize;
+        chunk.set_block(lx, hit.y, lz, 0);
+        self.rebuild();
+    }
+
+    /// Sağ tık: seçili bloğu yüzeye yerleştir.
+    fn place_block(&mut self) {
+        let eye = (self.camera.pos.x as f64, self.camera.pos.y as f64, self.camera.pos.z as f64);
+        let f = self.camera.forward();
+        let Some(hit) = raycast(&self.world, eye, (f.x as f64, f.y as f64, f.z as f64), 6.0)
+        else {
+            return;
+        };
+        let (tx, ty, tz) = (
+            hit.x + hit.normal.0,
+            hit.y + hit.normal.1,
+            hit.z + hit.normal.2,
+        );
+        if ty < MIN_Y || ty >= MAX_Y {
+            return;
+        }
+        let Some(stack) = self.inventory.selected_stack() else {
+            return;
+        };
+        if !HOTBAR_ITEMS.contains(&stack.item) {
+            return;
+        }
+        let (cx, cz) = (tx.div_euclid(16), tz.div_euclid(16));
+        let Some(chunk) = self.world.get_mut(&ChunkPos::new(cx, cz)) else {
+            return;
+        };
+        let lx = tx.rem_euclid(16) as usize;
+        let lz = tz.rem_euclid(16) as usize;
+        let cur = chunk.block(lx, ty, lz);
+        if cur != 0 && cur != 9999 {
+            return; // dolu hücreye yerleştirilemez
+        }
+        chunk.set_block(lx, ty, lz, stack.item);
+        self.inventory.consume_selected(1);
+        self.rebuild();
+    }
+
+    /// Dünya değişince mesh'i yeniden üret ve tamponları tazele.
+    fn rebuild(&mut self) {
+        let meshes = build_world_meshes(&self.world, &self.atlas);
+        self.vb_opaque = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("vb-opaque"),
+            contents: bytemuck::cast_slice(&meshes.opaque.vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        self.ib_opaque = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("ib-opaque"),
+            contents: bytemuck::cast_slice(&meshes.opaque.indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        self.n_opaque = meshes.opaque.indices.len() as u32;
+        self.vb_water = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("vb-water"),
+            contents: bytemuck::cast_slice(&meshes.water.vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        self.ib_water = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("ib-water"),
+            contents: bytemuck::cast_slice(&meshes.water.indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        self.n_water = meshes.water.indices.len() as u32;
     }
 
     fn update(&mut self) {
@@ -427,6 +687,20 @@ impl State {
         if self.keys.contains(&KeyCode::ShiftLeft) {
             self.camera.move_up(-speed);
         }
+
+        // FPS + durum çubuğu (0.5 sn'de bir)
+        self.fps_frames += 1;
+        let elapsed = self.fps_last.elapsed().as_secs_f32();
+        if elapsed >= 0.5 {
+            let fps = (self.fps_frames as f32 / elapsed) as u32;
+            self.window.set_title(&format!(
+                "Craftya | {} FPS | slot {} | WASD uçuş, sol tık kır, sağ tık koy",
+                fps,
+                self.inventory.selected + 1
+            ));
+            self.fps_frames = 0;
+            self.fps_last = Instant::now();
+        }
     }
 
     fn render(&mut self) -> Result<(), String> {
@@ -438,10 +712,14 @@ impl State {
 
         let aspect = self.config.width as f32 / self.config.height.max(1) as f32;
         let vp = self.camera.view_proj(aspect);
-        self.queue.write_buffer(
-            &self.uniform_buffer,
-            0,
-            bytemuck::cast_slice(&vp.to_cols_array()),
+        let time = self.started.elapsed().as_secs_f32();
+        write_uniform(&self.queue, &self.uniform_opaque, vp, 0.0, 0.0);
+        write_uniform(
+            &self.queue,
+            &self.uniform_water,
+            vp,
+            time,
+            self.water_frames(),
         );
 
         let mut encoder = self
@@ -449,9 +727,10 @@ impl State {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("encoder"),
             });
+        // 1) opak geçiş
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("pass"),
+                label: Some("opaque-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
@@ -476,16 +755,52 @@ impl State {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &self.uniform_bg, &[]);
-            pass.set_bind_group(1, &self.texture_bg, &[]);
-            pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
-            pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..self.index_count, 0, 0..1);
+            pass.set_pipeline(&self.pipeline_opaque);
+            pass.set_bind_group(0, &self.uniform_opaque_bg, &[]);
+            pass.set_bind_group(1, &self.atlas_bg, &[]);
+            pass.set_vertex_buffer(0, self.vb_opaque.slice(..));
+            pass.set_index_buffer(self.ib_opaque.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..self.n_opaque, 0, 0..1);
+        }
+        // 2) su geçiş (harmanlanmış, derinlik yazmasız)
+        if self.n_water > 0 {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("water-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_pipeline(&self.pipeline_water);
+            pass.set_bind_group(0, &self.uniform_water_bg, &[]);
+            pass.set_bind_group(1, &self.water_bg, &[]);
+            pass.set_vertex_buffer(0, self.vb_water.slice(..));
+            pass.set_index_buffer(self.ib_water.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..self.n_water, 0, 0..1);
         }
         self.queue.submit(Some(encoder.finish()));
         frame.present();
         Ok(())
+    }
+
+    /// Su şeridindeki kare sayısı (yoksa 0).
+    fn water_frames(&self) -> f32 {
+        // Şerit State'e alınmadıysa 0 — ama world'de su varsa strip zorunlu.
+        self.water_frame_count as f32
     }
 }
 
@@ -502,14 +817,16 @@ pub async fn run_app() -> Result<(), Box<dyn std::error::Error>> {
     let assets_root = resolve_assets_root();
     let assets = AssetIndex::load(&assets_root)?;
     let atlas = build_atlas(&assets)?;
-    let mesh = build_world(&atlas);
+    let strip: StripTexture = load_strip(&assets, "block/water_still.png")?;
+    let world = generate_world();
     println!(
-        "Craftya hazır: {} vertex | assets: {}",
-        mesh.vertices.len(),
-        assets_root
+        "Craftya hazır | assets: {} | su kareleri: {} | dünya: 4×4 chunk",
+        assets_root, strip.frames
     );
 
-    let mut state = pollster::block_on(State::new(window.clone(), &mesh, &atlas))?;
+    let mut state =
+        pollster::block_on(State::new(window.clone(), atlas, &strip, world))?;
+    state.water_frame_count = strip.frames;
 
     event_loop.run(move |event, elwt| {
         elwt.set_control_flow(ControlFlow::Wait);
@@ -538,15 +855,29 @@ pub async fn run_app() -> Result<(), Box<dyn std::error::Error>> {
                             state.key(code, key_state);
                         }
                     }
-                    WindowEvent::MouseInput {
-                        state: ElementState::Pressed,
-                        ..
-                    } => {
-                        state.grabbed = true;
-                        let _ = window
-                            .set_cursor_grab(CursorGrabMode::Confined)
-                            .or_else(|_| window.set_cursor_grab(CursorGrabMode::Grab));
-                        window.set_cursor_visible(false);
+                    WindowEvent::MouseInput { state: btn_state, button, .. } => {
+                        if btn_state == ElementState::Pressed && !state.grabbed {
+                            state.grabbed = true;
+                            let _ = window
+                                .set_cursor_grab(CursorGrabMode::Confined)
+                                .or_else(|_| window.set_cursor_grab(CursorGrabMode::Grab));
+                            window.set_cursor_visible(false);
+                            return;
+                        }
+                        if btn_state == ElementState::Pressed && state.grabbed {
+                            match button {
+                                MouseButton::Left => state.break_block(),
+                                MouseButton::Right => state.place_block(),
+                                _ => {}
+                            }
+                        }
+                    }
+                    WindowEvent::MouseWheel { delta, .. } => {
+                        let dy = match delta {
+                            MouseScrollDelta::LineDelta(_, y) => y,
+                            MouseScrollDelta::PixelDelta(p) => p.y as f32 / 40.0,
+                        };
+                        state.scroll(dy);
                     }
                     WindowEvent::RedrawRequested => {
                         state.update();

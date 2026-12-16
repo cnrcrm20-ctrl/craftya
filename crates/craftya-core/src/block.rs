@@ -54,6 +54,8 @@ impl BlockRegistry {
         reg.register("minecraft:sand", 9998, 9998);
         reg.register("minecraft:oak_log", 9997, 9997);
         reg.register("minecraft:oak_leaves", 9996, 9996);
+        reg.register("minecraft:crafting_table", 9995, 9995);
+        reg.register("minecraft:glass", 9994, 9994);
         reg
     }
 

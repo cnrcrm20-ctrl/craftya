@@ -29,25 +29,44 @@ pub fn texture_key(state: u16, class: FaceClass) -> &'static str {
         14 => "block/cobblestone.png",
         15 => "block/oak_planks.png",
         33 => "block/bedrock.png",
+        9994 => "block/glass.png",
+        9995 => match class {
+            FaceClass::Top => "block/crafting_table_top.png",
+            FaceClass::Side => "block/crafting_table_front.png",
+            FaceClass::Bottom => "block/crafting_table_side.png",
+        },
         9996 => "block/oak_leaves.png",
         9997 => match class {
             FaceClass::Top | FaceClass::Bottom => "block/oak_log_top.png",
             FaceClass::Side => "block/oak_log.png",
         },
         9998 => "block/sand.png",
-        9999 => "block/water_still.png",
+        // 9999 (su) atlas'ta değil — ayrı animasyonlu şerit dokusunda.
         _ => "block/stone.png",
     }
 }
 
-/// Gerekli tüm state id'leri (atlas için).
-const STATES: [u16; 11] = [1, 2, 4, 8, 14, 15, 33, 9996, 9997, 9998, 9999];
+/// Gerekli tüm state id'leri (atlas için) — su hariç (ayrı şerit).
+const STATES: [u16; 11] = [1, 2, 4, 8, 14, 15, 33, 9994, 9995, 9996, 9997, 9998]
+    .into_iter()
+    .filter(|s| *s != 9999)
+    .collect::<Vec<_>>()
+    .try_into()
+    .unwrap_or([1, 2, 4, 8, 14, 15, 33, 9994, 9995, 9996, 9997, 9998]);
 
 pub struct Atlas {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
     rects: HashMap<&'static str, [f32; 4]>,
+}
+
+/// Animasyonlu doku şeridi (ör. water_still: 32×1024, 32 kare).
+pub struct StripTexture {
+    pub width: u32,
+    pub height: u32,
+    pub frames: u32,
+    pub rgba: Vec<u8>,
 }
 
 impl Atlas {
@@ -88,6 +107,23 @@ fn first_frame(img: &PngImage) -> PngImage {
         height: side,
         rgba,
     }
+}
+
+/// Animasyonlu dokuyu TAM şerit olarak yükle (shader kareleri zamanla kaydırır).
+pub fn load_strip(assets: &AssetIndex, key: &str) -> Result<StripTexture, String> {
+    let bytes = assets
+        .read_bytes(key)
+        .map_err(|e| format!("şerit okunamadı {key}: {e}"))?;
+    let img = decode_png(&bytes).map_err(|e| format!("şerit çözümlenemedi {key}: {e}"))?;
+    if img.width == 0 || img.height % img.width != 0 {
+        return Err(format!("{key}: dikey kare şeridi değil"));
+    }
+    Ok(StripTexture {
+        frames: img.height / img.width,
+        width: img.width,
+        height: img.height,
+        rgba: img.rgba,
+    })
 }
 
 /// `assets/` içindeki dokulardan atlas üretir.
@@ -174,6 +210,15 @@ mod tests {
     }
 
     #[test]
+    fn new_states_have_keys() {
+        assert_eq!(
+            texture_key(9995, FaceClass::Top),
+            "block/crafting_table_top.png"
+        );
+        assert_eq!(texture_key(9994, FaceClass::Side), "block/glass.png");
+    }
+
+    #[test]
     fn placeholder_rect_is_full() {
         let a = Atlas::placeholder();
         assert_eq!(a.rect("block/stone.png"), [0.0, 0.0, 1.0, 1.0]);
@@ -189,15 +234,23 @@ mod tests {
         assert!(atlas.width >= 4 * TILE);
         assert!(atlas.height >= 2 * TILE);
         assert_eq!(atlas.rgba.len(), (atlas.width * atlas.height * 4) as usize);
-        // Her gerekli key'in rect'i kayıtlı
         for &s in STATES.iter() {
             for class in [FaceClass::Top, FaceClass::Side, FaceClass::Bottom] {
                 let r = atlas.rect(texture_key(s, class));
                 assert!(r[0] < r[2] && r[1] < r[3], "rect geçersiz");
             }
         }
-        // Atlas boş piksel değil: en az bir koyu piksel (doku verisi)
         assert!(atlas.rgba.iter().any(|&b| b < 200), "doku verisi bekleniyor");
+    }
+
+    #[test]
+    fn water_strip_loads_32_frames() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets");
+        let assets = AssetIndex::load(root).unwrap();
+        let strip = load_strip(&assets, "block/water_still.png").expect("şerit yüklenmeli");
+        assert_eq!(strip.width, 32);
+        assert_eq!(strip.frames, 32, "32×1024 → 32 kare");
+        assert_eq!(strip.rgba.len(), (32 * 1024 * 4) as usize);
     }
 
     #[test]

@@ -25,12 +25,14 @@ pub mod chunk_packet;
 pub mod connection;
 pub mod deflate;
 pub mod frame;
+pub mod play;
 pub mod status;
 pub mod varint;
 
 pub use chunk_packet::parse_chunk_packet;
 pub use connection::{Connection, LoginEvent};
 pub use deflate::{inflate, zlib_compress, zlib_decompress};
+pub use play::SyncPlayerPosition;
 pub use status::{parse_status, StatusResponse};
 
 /// Sunucudan gözlemlenecek protokol sürümü.

@@ -6,3 +6,5 @@ license.workspace = true
 
 [dependencies]
 craftya-protocol = { path = "../craftya-protocol" }
+# Ses doğrulama (mp3 probe) — sadece testlerde kullanılır ama derleme bağımlılığı.
+symphonia = { version = "0.5", default-features = false, features = ["mp3"] }
