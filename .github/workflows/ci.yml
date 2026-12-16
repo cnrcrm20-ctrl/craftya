@@ -21,8 +21,9 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          cargo test --workspace --verbose 2>&1 | tee test.log
+          cargo test --workspace 2>&1 | tee test.log
       - name: Build release
+        if: success()
         shell: bash
         run: |
           set -o pipefail

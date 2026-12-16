@@ -187,7 +187,7 @@ pub fn decode_png(bytes: &[u8]) -> Result<PngImage, PngError> {
             if palette.is_empty() {
                 return Err(PngError::MissingPalette);
             }
-            for (i, &idx) in pixels.iter().enumerate() {
+            for &idx in pixels.iter() {
                 let rgb = palette.get(idx as usize).copied().unwrap_or([0, 0, 0]);
                 let a = trns.get(idx as usize).copied().unwrap_or(255);
                 rgba.extend_from_slice(&[rgb[0], rgb[1], rgb[2], a]);

@@ -3,15 +3,27 @@
 
 Sandbox'tan Actions logları indirilemediği için hata detayları bu yolla
 API üzerinden okunur (api.github.com erişilebilir).
+
+İyileştirme: log önce taranıp hata blokları (error/panicked/FAILED) ayrı bir
+"ÖZET" bölümüne çıkarılır — böylece annotation'ların ilk parçası her zaman
+asıl hatayı içerir.
 """
 import json
 import os
+import re
 import sys
 import urllib.request
 
 MAX_CHARS = 58000
 MAX_ANNOTATIONS = 8
 CHUNK_CHARS = 3500
+ERR_SUMMARY_MAX = 20000
+
+ERROR_RE = re.compile(
+    r"(error\[E\d+\]|error: could not|error: aborting|panicked at|"
+    r"^test .* \.\.\. FAILED|^failures:$|^assertion.*failed)",
+    re.M,
+)
 
 
 def read_logs(paths):
@@ -26,11 +38,35 @@ def read_logs(paths):
             pass
     if not parts:
         return "Log dosyasi bulunamadi."
-    text = "\n".join(parts)
-    if len(text) > MAX_CHARS:
-        half = MAX_CHARS // 2
-        text = text[:half] + "\n...[kirpildi]...\n" + text[-half:]
-    return text
+    return "\n".join(parts)
+
+
+def extract_error_blocks(text, ctx_before=4, ctx_after=24, max_blocks=12):
+    """Hata satırlarının çevresini çıkar — annotation ilk parçasında dursun."""
+    lines = text.splitlines()
+    blocks = []
+    last_hit = -99
+    for i, ln in enumerate(lines):
+        if ERROR_RE.search(ln):
+            if i - last_hit < 12:
+                continue
+            last_hit = i
+            a = max(0, i - ctx_before)
+            b = min(len(lines), i + ctx_after)
+            blocks.append("\n".join(lines[a:b]))
+            if len(blocks) >= max_blocks:
+                break
+    out = "\n\n~~~~\n\n".join(blocks)
+    if len(out) > ERR_SUMMARY_MAX:
+        out = out[:ERR_SUMMARY_MAX] + "\n...[özet kırpıldı]..."
+    return out
+
+
+def truncate_center(text):
+    if len(text) <= MAX_CHARS:
+        return text
+    half = (MAX_CHARS - 60) // 2
+    return text[:half] + "\n...[kirpildi]...\n" + text[-half:]
 
 
 def escape(s):
@@ -69,7 +105,7 @@ def patch_check_runs(text):
         with urllib.request.urlopen(req, timeout=30) as r:
             runs = json.load(r).get("check_runs", [])
         body = json.dumps(
-            {"output": {"title": "CI hata logu", "summary": text}}
+            {"output": {"title": "CI hata logu", "summary": text[:65000]}}
         ).encode()
         for run in runs:
             rid = run["id"]
@@ -89,7 +125,14 @@ def patch_check_runs(text):
 
 
 def main():
-    text = read_logs(sys.argv[1:])
+    full = read_logs(sys.argv[1:])
+    errs = extract_error_blocks(full)
+    body = truncate_center(full)
+    if errs:
+        text = f"===== HATA ÖZETİ =====\n{errs}\n\n{body}"
+        text = text[: MAX_CHARS + ERR_SUMMARY_MAX]
+    else:
+        text = body
     emit_annotations(text)
     patch_check_runs(text)
 
