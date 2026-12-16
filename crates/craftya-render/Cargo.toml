@@ -1,0 +1,19 @@
+[package]
+name = "craftya-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "craftya"
+path = "src/main.rs"
+
+[dependencies]
+craftya-core = { path = "../craftya-core" }
+craftya-assets = { path = "../craftya-assets" }
+craftya-worldgen = { path = "../craftya-worldgen" }
+wgpu = "0.19"
+winit = "0.29"
+glam = { version = "0.27", features = ["bytemuck"] }
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "0.3"

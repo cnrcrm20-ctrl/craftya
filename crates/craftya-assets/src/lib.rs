@@ -6,12 +6,16 @@
 //! - PNG dosyalarının başlığını okur (boyut, bit derinliği, renk tipi)
 //! - İstenen dosyanın baytlarını okumak için tek çağrı sunar
 //!
-//! Gerçek piksel çözümleme M5 (render) sırasında olacak.
+//! Gerçek piksel çözümleme `png` modülünde (kendi inflate'imizle).
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+
+pub mod png;
+
+pub use png::{decode_png, resample_nearest, PngError, PngImage};
 
 /// PNG imzası (8 bayt).
 pub const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n'];

@@ -157,8 +157,9 @@ mod tests {
         let n2 = Perlin2::new(2);
         let mut diffs = 0;
         for i in 0..20 {
-            let x = i as f64 * 0.5;
-            if (n1.noise(x, 0.0) - n2.noise(x, 0.0)).abs() > 1e-9 {
+            // 0.37 kayması: tam lattice noktalarından kaçın (orada noise = 0)
+            let x = i as f64 * 0.5 + 0.37;
+            if (n1.noise(x, 0.37) - n2.noise(x, 0.37)).abs() > 1e-9 {
                 diffs += 1;
             }
         }

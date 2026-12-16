@@ -5,4 +5,4 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-# Bilinçli olarak boş: asset dizini std::fs ile taranır, decode yok.
+craftya-protocol = { path = "../craftya-protocol" }
