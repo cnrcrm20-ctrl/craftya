@@ -557,11 +557,8 @@ mod tests {
         ok.extend_from_slice(&[0, 0, 0, 0]);
         assert_eq!(validate_skin_png(&ok), Ok((64, 64)));
 
-        // Yanlış boyut (32×32 doku)
+        // Yanlış boyut: width=32, height=64 → geçersiz skin
         let mut bad = ok.clone();
-        bad[16..24].copy_from_slice(&32u32.to_be_bytes());
-        bad[20..24].copy_from_slice(&32u32.to_be_bytes());
-        // 16..20 width, 20..24 height — width'i 32 yap
         bad[16..20].copy_from_slice(&32u32.to_be_bytes());
         assert!(validate_skin_png(&bad).is_err());
         assert!(validate_skin_png(b"png degil").is_err());
