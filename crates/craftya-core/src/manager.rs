@@ -175,8 +175,10 @@ mod tests {
         assert_eq!(evicted.len(), 8);
         assert_eq!(m.loaded_count(), 1);
         assert!(!m.is_loaded(ChunkPos::new(0, 0)));
-        assert!(m.is_loaded(ChunkPos::new(1, 1)));
-        assert!(m.is_loaded(ChunkPos::new(2, 2)));
+        assert!(m.is_loaded(ChunkPos::new(1, 1))); // kesişim — korundu
+        // Yeni merkez chunk'ı henüz yüklenmedi → pending'te
+        assert!(!m.is_loaded(ChunkPos::new(2, 2)));
+        assert!(m.pending().contains(&ChunkPos::new(2, 2)));
     }
 
     #[test]
@@ -186,11 +188,16 @@ mod tests {
             m.mark_loaded(pos);
         }
         assert_eq!(m.loaded_count(), 25);
-        // Merkezi 3 chunk sağa kaydır → sol sütun (dx=-2) tamamen dışarıda
+        // Merkezi 3 chunk sağa kaydır: eski {-2..2}² → yeni {1..5}×{-2..2}
+        // korunan: x∈{1,2} × z∈{-2..2} = 10 → evicted = 15
         let evicted = m.set_center(3.0 * 16.0 + 8.0, 8.0);
-        assert_eq!(evicted.len(), 5); // x=-2 sütunu: z ∈ {-2..2}
-        assert_eq!(m.loaded_count(), 20);
+        assert_eq!(evicted.len(), 15);
+        assert_eq!(m.loaded_count(), 10);
         assert!(!m.is_loaded(ChunkPos::new(-2, 0)));
+        assert!(!m.is_loaded(ChunkPos::new(0, 0)));
         assert!(m.is_loaded(ChunkPos::new(1, 0)));
+        assert!(m.is_loaded(ChunkPos::new(2, -2)));
+        // Yeni chunk'lar henüz yüklenmedi
+        assert!(!m.is_loaded(ChunkPos::new(3, 0)));
     }
 }
