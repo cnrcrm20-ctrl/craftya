@@ -13,12 +13,16 @@ use craftya_worldgen::overworld::Overworld;
 use craftya_worldgen::WorldGenerator;
 use glam::Mat4;
 use wgpu::util::DeviceExt;
-use winit::event::{DeviceEvent, ElementState, Event, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::{
+    DeviceEvent, ElementState, Event, KeyEvent, MouseButton, MouseScrollDelta, Touch, TouchPhase,
+    WindowEvent,
+};
 use winit::event_loop::{ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Window, WindowBuilder};
 
 use crate::camera::Camera;
+use crate::hud::{text_sprites, text_width, Hud, Rect, Sprite, Tex};
 use crate::mesh::{build_chunk_meshes, ChunkMeshes, Vertex};
 use crate::texture_map::{build_atlas, load_strip, Atlas, StripTexture};
 
@@ -180,10 +184,31 @@ struct State {
     fps_last: Instant,
     /// Su şeridi kare sayısı (animasyon için; 0 = animasyon yok).
     water_frame_count: u32,
+    /// Dokunmatik girdi (M8b).
+    touch: TouchState,
+    /// Gömülü 2D HUD (M8c): splash, hotbar, butonlar, FPS metni.
+    hud: Hud,
+    /// Son FPS değeri (HUD metni için).
+    fps_value: u32,
 }
 
 /// Tuş seti (std HashSet yerine yer tutucu — sadece contains/insert/remove).
 type HashSet_ = std::collections::HashSet<KeyCode>;
+
+/// Dokunmatik girdi durumu (M8b): çok-parmaklı — arama, yüzen joystick, butonlar.
+#[derive(Default)]
+struct TouchState {
+    /// Bakış sürükleme: (id, son x, son y) — mantıksal koordinat.
+    look: Option<(u64, f64, f64)>,
+    /// Yüzen joystick: (id, başlangıç x/y, son x/y).
+    dpad: Option<(u64, f64, f64, f64, f64)>,
+    /// Basılı buton id'leri (dokunma süresince).
+    jump_id: Option<u64>,
+    break_id: Option<u64>,
+    place_id: Option<u64>,
+    /// Dokunmatik giriş görüldü → dokunmatik UI gösterilsin.
+    seen: bool,
+}
 
 fn create_depth(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
     device
@@ -230,6 +255,7 @@ impl State {
         window: Arc<Window>,
         atlas: Atlas,
         strip: &StripTexture,
+        assets: &AssetIndex,
     ) -> Result<State, String> {
         let size = window.inner_size();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
@@ -561,7 +587,82 @@ impl State {
             fps_frames: 0,
             fps_last: Instant::now(),
             water_frame_count: 0,
+            touch: TouchState::default(),
+            hud: Hud::new(&device, &queue, format, assets)?,
+            fps_value: 0,
         })
+    }
+
+    /// Dokunmatik olay → mantıksal koordinat + bölge eşlemesi (M8b).
+    ///
+    /// Bölgeler (mantıksal px, sol-üst köken):
+    /// - Sol alt (%40 w, %45 h altı): yüzen joystick (yürüme)
+    /// - Sağ kenar (%82 w üstü): JUMP / BREAK / PLACE butonları
+    /// - Kalan her yer: bakış sürükleme
+    fn touch_event(&mut self, t: &Touch) {
+        let scale = self.window.scale_factor();
+        let size = self.window.inner_size();
+        let w = size.width as f64 / scale;
+        let h = size.height as f64 / scale;
+        let x = t.location.x / scale;
+        let y = t.location.y / scale;
+        self.touch.seen = true;
+        match t.phase {
+            TouchPhase::Started => {
+                if x > w * 0.80 {
+                    if y > h * 0.58 && y <= h * 0.78 {
+                        self.touch.jump_id = Some(t.id);
+                        return;
+                    }
+                    if y > h * 0.38 && y <= h * 0.58 {
+                        self.touch.break_id = Some(t.id);
+                        self.break_block();
+                        return;
+                    }
+                    if y > h * 0.18 && y <= h * 0.38 {
+                        self.touch.place_id = Some(t.id);
+                        self.place_block();
+                        return;
+                    }
+                }
+                if x < w * 0.25 && y > h * 0.45 {
+                    self.touch.dpad = Some((t.id, x, y, x, y));
+                } else {
+                    self.touch.look = Some((t.id, x, y));
+                }
+            }
+            TouchPhase::Moved => {
+                if let Some((id, ox, oy, _, _)) = self.touch.dpad {
+                    if id == t.id {
+                        self.touch.dpad = Some((id, ox, oy, x, y));
+                    }
+                }
+                if let Some((id, lx, ly)) = self.touch.look {
+                    if id == t.id {
+                        // Aynı hassasiyet — kamera.rotate px cinsinden
+                        self.camera.rotate((x - lx) as f32, (y - ly) as f32);
+                        self.touch.look = Some((id, x, y));
+                    }
+                }
+            }
+            TouchPhase::Ended | TouchPhase::Cancelled => {
+                if self.touch.look.map(|(id, _, _)| id) == Some(t.id) {
+                    self.touch.look = None;
+                }
+                if self.touch.dpad.map(|(id, _, _, _, _)| id) == Some(t.id) {
+                    self.touch.dpad = None;
+                }
+                if self.touch.jump_id == Some(t.id) {
+                    self.touch.jump_id = None;
+                }
+                if self.touch.break_id == Some(t.id) {
+                    self.touch.break_id = None;
+                }
+                if self.touch.place_id == Some(t.id) {
+                    self.touch.place_id = None;
+                }
+            }
+        }
     }
 
     fn resize(&mut self, width: u32, height: u32) {
@@ -716,23 +817,54 @@ impl State {
         self.stream_chunks();
 
         let speed = 24.0 * dt;
+        // Klavye + dokunmatik birleşik hareket girdisi (M8b)
+        let mut mv_f = 0i32;
+        let mut mv_s = 0i32;
+        let mut mv_u = 0i32;
         if self.keys.contains(&KeyCode::KeyW) {
-            self.camera.move_forward(speed);
+            mv_f += 1;
         }
         if self.keys.contains(&KeyCode::KeyS) {
-            self.camera.move_forward(-speed);
+            mv_f -= 1;
         }
         if self.keys.contains(&KeyCode::KeyD) {
-            self.camera.move_strafe(speed);
+            mv_s += 1;
         }
         if self.keys.contains(&KeyCode::KeyA) {
-            self.camera.move_strafe(-speed);
+            mv_s -= 1;
         }
         if self.keys.contains(&KeyCode::Space) {
-            self.camera.move_up(speed);
+            mv_u += 1;
         }
         if self.keys.contains(&KeyCode::ShiftLeft) {
-            self.camera.move_up(-speed);
+            mv_u -= 1;
+        }
+        if let Some((_, ox, oy, lx, ly)) = self.touch.dpad {
+            const DEAD: f64 = 18.0;
+            let dx = lx - ox;
+            let dy = ly - oy;
+            if dx < -DEAD {
+                mv_s -= 1;
+            } else if dx > DEAD {
+                mv_s += 1;
+            }
+            if dy < -DEAD {
+                mv_f += 1; // yukarı sürükle = ileri
+            } else if dy > DEAD {
+                mv_f -= 1;
+            }
+        }
+        if self.touch.jump_id.is_some() {
+            mv_u += 1;
+        }
+        if mv_f != 0 {
+            self.camera.move_forward(speed * mv_f as f32);
+        }
+        if mv_s != 0 {
+            self.camera.move_strafe(speed * mv_s as f32);
+        }
+        if mv_u != 0 {
+            self.camera.move_up(speed * mv_u as f32);
         }
 
         // FPS + durum çubuğu (0.5 sn'de bir)
@@ -747,9 +879,188 @@ impl State {
                 self.manager.desired_count(),
                 self.inventory.selected + 1
             ));
+            self.fps_value = fps;
             self.fps_frames = 0;
             self.fps_last = Instant::now();
         }
+    }
+
+    /// Gömülü HUD öğelerini kur (M8c): splash, durum metni, hotbar,
+    /// dokunmatik joystick + butonlar. Mantıksal piksel, sol-üst köken.
+    fn build_hud(&self) -> (Vec<Rect>, Vec<Sprite>) {
+        let scale = self.window.scale_factor() as f32;
+        let size = self.window.inner_size();
+        let w = size.width as f32 / scale;
+        let h = size.height as f32 / scale;
+        let touch_ui = self.touch.seen || cfg!(target_os = "android");
+        let mut rects: Vec<Rect> = Vec::new();
+        let mut sprites: Vec<Sprite> = Vec::new();
+
+        // ── Özel açılış ekranı (splash): ~3 sn fade ──
+        let t = self.started.elapsed().as_secs_f32();
+        if t < 3.0 {
+            let a = if t < 0.25 {
+                t / 0.25
+            } else if t > 2.0 {
+                (3.0 - t).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            rects.push(Rect {
+                x: 0.0,
+                y: 0.0,
+                w,
+                h,
+                rgba: [0.03, 0.04, 0.08, a],
+            });
+            let logo = (w * 0.10).clamp(36.0, 110.0);
+            let tw = text_width("CRAFTYA", logo);
+            text_sprites(
+                "CRAFTYA",
+                (w - tw) / 2.0,
+                h * 0.30,
+                logo,
+                [1.0, 1.0, 1.0, a],
+                &mut sprites,
+            );
+            let sub = "clean-room minecraft java portu";
+            let ss = (logo * 0.28).max(12.0);
+            text_sprites(
+                sub,
+                (w - text_width(sub, ss)) / 2.0,
+                h * 0.30 + logo * 1.2,
+                ss,
+                [0.72, 0.78, 0.9, a],
+                &mut sprites,
+            );
+            let hint = if touch_ui { "dokun ve basla" } else { "tikla ve basla" };
+            let hs = (logo * 0.24).max(11.0);
+            let blink = 0.55 + 0.45 * (t * 3.0).sin();
+            text_sprites(
+                hint,
+                (w - text_width(hint, hs)) / 2.0,
+                h * 0.78,
+                hs,
+                [0.65, 0.7, 0.8, a * blink],
+                &mut sprites,
+            );
+        }
+
+        // ── Durum satırı (üst sol): FPS + chunk sayacı ──
+        let fs = (h * 0.032).clamp(11.0, 22.0);
+        let status = format!(
+            "{} FPS  chunk {}/{}",
+            self.fps_value,
+            self.manager.loaded_count(),
+            self.manager.desired_count()
+        );
+        text_sprites(&status, 8.0, 6.0, fs, [1.0, 1.0, 1.0, 0.9], &mut sprites);
+
+        // ── Hotbar (alt orta — mobilde büyütülür) ──
+        let hb_scale = if touch_ui { 2.0 } else { 1.6 };
+        let hb_w = self.hud.hotbar_w as f32 * hb_scale;
+        let hb_h = self.hud.hotbar_h as f32 * hb_scale;
+        let margin = if touch_ui { 12.0 } else { 8.0 };
+        let hb_x = ((w - hb_w) / 2.0).max(0.0);
+        let hb_y = h - hb_h - margin;
+        sprites.push(Sprite {
+            tex: Tex::Hotbar,
+            x: hb_x,
+            y: hb_y,
+            w: hb_w,
+            h: hb_h,
+            rgba: [1.0; 4],
+            glyph: None,
+        });
+        // Seçim çerçevesi (vanilla hotbar: slot 20px, seçim 24px, -1px)
+        let sel = self.inventory.selected as f32;
+        sprites.push(Sprite {
+            tex: Tex::Selection,
+            x: hb_x + (sel * 20.0 - 1.0) * hb_scale,
+            y: hb_y - hb_scale,
+            w: self.hud.sel_w as f32 * hb_scale,
+            h: self.hud.sel_h as f32 * hb_scale,
+            rgba: [1.0; 4],
+            glyph: None,
+        });
+        // Slot numaraları (seçili olan parlak)
+        let ns = (hb_h * 0.32).max(9.0);
+        for i in 0..9u32 {
+            let sx = hb_x + (11.0 + 20.0 * i as f32) * hb_scale;
+            let alpha = if i as usize == self.inventory.selected {
+                1.0
+            } else {
+                0.5
+            };
+            text_sprites(
+                &(i + 1).to_string(),
+                sx - ns * 0.3,
+                hb_y - ns - 3.0,
+                ns,
+                [1.0, 1.0, 1.0, alpha],
+                &mut sprites,
+            );
+        }
+
+        // ── Dokunmatik kontroller (yalnız dokunmatik cihaz / ilk dokunuştan sonra) ──
+        if touch_ui {
+            // Yüzen joystick kılavuzu (sol alt)
+            let d = (w * 0.20).min(h * 0.28);
+            let dx0 = w * 0.03;
+            let dy0 = h * 0.50;
+            rects.push(Rect {
+                x: dx0,
+                y: dy0,
+                w: d,
+                h: d,
+                rgba: [1.0, 1.0, 1.0, 0.08],
+            });
+            let ls = d * 0.24;
+            text_sprites("W", dx0 + d * 0.5 - ls * 0.3, dy0 + d * 0.10, ls, [1.0, 1.0, 1.0, 0.5], &mut sprites);
+            text_sprites("A", dx0 + d * 0.14, dy0 + d * 0.5 - ls * 0.5, ls, [1.0, 1.0, 1.0, 0.5], &mut sprites);
+            text_sprites("S", dx0 + d * 0.5 - ls * 0.3, dy0 + d * 0.68, ls, [1.0, 1.0, 1.0, 0.5], &mut sprites);
+            text_sprites("D", dx0 + d * 0.72, dy0 + d * 0.5 - ls * 0.5, ls, [1.0, 1.0, 1.0, 0.5], &mut sprites);
+            // Aktif çubuk: parmağın başlangıç konumunda
+            if let Some((_, _, _, lx, ly)) = self.touch.dpad {
+                let bw = d * 0.34;
+                rects.push(Rect {
+                    x: lx - bw / 2.0,
+                    y: ly - bw / 2.0,
+                    w: bw,
+                    h: bw,
+                    rgba: [1.0, 1.0, 1.0, 0.28],
+                });
+            }
+            // Sağ kenar butonları: JUMP / BREAK / PLACE
+            let bw = w * 0.16;
+            let bx = w - bw - w * 0.02;
+            let bh = h * 0.18;
+            for (label, y0, active) in [
+                ("JUMP", 0.58f32, self.touch.jump_id.is_some()),
+                ("BREAK", 0.38, self.touch.break_id.is_some()),
+                ("PLACE", 0.18, self.touch.place_id.is_some()),
+            ] {
+                let a = if active { 0.38 } else { 0.14 };
+                rects.push(Rect {
+                    x: bx,
+                    y: h * y0,
+                    w: bw,
+                    h: bh,
+                    rgba: [1.0, 1.0, 1.0, a],
+                });
+                let ts = (bh * 0.30).max(10.0);
+                text_sprites(
+                    label,
+                    bx + (bw - text_width(label, ts)) / 2.0,
+                    h * y0 + bh * 0.5 - ts * 0.5,
+                    ts,
+                    [1.0, 1.0, 1.0, 0.92],
+                    &mut sprites,
+                );
+            }
+        }
+
+        (rects, sprites)
     }
 
     fn render(&mut self) -> Result<(), String> {
@@ -861,6 +1172,18 @@ impl State {
                 pass.draw_indexed(0..g.n_water, 0, 0..1);
             }
         }
+        // 3) Gömülü HUD geçişi (splash + metin + hotbar + dokunmatik)
+        {
+            let sf = self.window.scale_factor();
+            let isz = self.window.inner_size();
+            let (lw, lh) = (
+                isz.width as f32 / sf as f32,
+                isz.height as f32 / sf as f32,
+            );
+            let (hud_rects, hud_sprites) = self.build_hud();
+            self.hud
+                .render(&mut encoder, &view, &self.queue, lw, lh, &hud_rects, &hud_sprites);
+        }
         self.queue.submit(Some(encoder.finish()));
         frame.present();
         Ok(())
@@ -897,7 +1220,7 @@ async fn run_with_event_loop(event_loop: EventLoop<()>) -> Result<(), Box<dyn st
         assets_root, strip.frames, CHUNK_RADIUS
     );
 
-    let mut state = pollster::block_on(State::new(window.clone(), atlas, &strip))?;
+    let mut state = pollster::block_on(State::new(window.clone(), atlas, &strip, &assets))?;
     state.water_frame_count = strip.frames;
 
     event_loop.run(move |event, elwt| {
@@ -951,6 +1274,7 @@ async fn run_with_event_loop(event_loop: EventLoop<()>) -> Result<(), Box<dyn st
                         };
                         state.scroll(dy);
                     }
+                    WindowEvent::Touch(touch) => state.touch_event(&touch),
                     WindowEvent::RedrawRequested => {
                         state.update();
                         if let Err(e) = state.render() {

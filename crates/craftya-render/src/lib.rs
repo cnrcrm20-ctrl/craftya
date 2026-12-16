@@ -2,6 +2,7 @@
 
 pub mod app;
 pub mod camera;
+pub mod hud;
 pub mod mesh;
 pub mod texture_map;
 
