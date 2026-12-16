@@ -179,7 +179,7 @@ pub fn parse_chunk_packet(body: &[u8]) -> Result<Chunk, ChunkParseError> {
 mod tests {
     use super::*;
     use crate::varint::write_varint;
-    use craftya_core::nbt::{TagType, Value};
+    use craftya_core::nbt::Value;
     use std::collections::BTreeMap;
 
     fn vb(v: i32) -> Vec<u8> {

@@ -3,7 +3,7 @@
 //! Item id'leri şimdilik blok state id'leri ile paylaşılıyor (ör. 15 = tahta
 //! kalas); saf item'lar (çubuk) 0x1000+ bandında. Item registry M6b'de.
 
-use crate::inventory::{ItemStack, STACK_MAX};
+use crate::inventory::ItemStack;
 
 /// Çubuk — blok değil, envanter öğesi.
 pub const ITEM_STICK: u16 = 0x1001;
@@ -99,6 +99,7 @@ pub fn craft(grid: &mut [Vec<Option<ItemStack>>], recipes: &[Recipe]) -> Option<
     Some(result)
 }
 
+#[cfg(test)]
 fn stack(item: u16, count: u8) -> Option<ItemStack> {
     Some(ItemStack::new(item, count))
 }
@@ -145,6 +146,7 @@ pub fn vanilla_recipes() -> Vec<Recipe> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::inventory::STACK_MAX;
 
     fn empty_grid() -> Vec<Vec<Option<ItemStack>>> {
         vec![vec![None; 3]; 3]

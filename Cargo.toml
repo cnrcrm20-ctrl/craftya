@@ -5,13 +5,13 @@ members = [
     "crates/craftya-worldgen",
     "crates/craftya-protocol",
     "crates/craftya-assets",
+    "crates/craftya-render",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "MPL-2.0"
-repository = "https://github.com/cnrcrm20-ctrl/craftya"
 
 [profile.release]
 opt-level = 3

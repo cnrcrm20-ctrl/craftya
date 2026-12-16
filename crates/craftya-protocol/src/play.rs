@@ -404,16 +404,19 @@ mod tests {
 
     #[test]
     fn all_serverbound_writers_roundtrip() {
-        let mut r = ByteReader::new(&write_player_position_rotation(1.0, 2.0, 3.0, 4.0, 5.0, false));
+        let body = write_player_position_rotation(1.0, 2.0, 3.0, 4.0, 5.0, false);
+        let mut r = ByteReader::new(&body);
         assert_eq!((r.f64().unwrap(), r.f64().unwrap(), r.f64().unwrap()), (1.0, 2.0, 3.0));
         assert_eq!((r.f32().unwrap(), r.f32().unwrap()), (4.0, 5.0));
         assert!(!r.bool().unwrap());
 
-        let mut r = ByteReader::new(&write_player_rotation(-90.0, 30.0, true));
+        let body = write_player_rotation(-90.0, 30.0, true);
+        let mut r = ByteReader::new(&body);
         assert_eq!((r.f32().unwrap(), r.f32().unwrap()), (-90.0, 30.0));
         assert!(r.bool().unwrap());
 
-        let mut r = ByteReader::new(&write_player_on_ground(false));
+        let body = write_player_on_ground(false);
+        let mut r = ByteReader::new(&body);
         assert!(!r.bool().unwrap());
         assert_eq!(r.remaining(), 0);
     }
