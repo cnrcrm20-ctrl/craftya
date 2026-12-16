@@ -84,3 +84,8 @@ jobs:
             gradle.log
           if-no-files-found: ignore
           retention-days: 3
+      - name: Report failure
+        if: failure()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/ci-report.py ndk.log gradle.log
