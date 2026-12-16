@@ -66,6 +66,7 @@ mod tests {
     #[test]
     fn host_api_is_repr_c() {
         // Boyut/alan düzeni yükleme sözleşmesidir — değişiklik ABI bump gerektirir.
-        assert_eq!(std::mem::size_of::<HostApi>(), 8 + 8 + 8 + 8 + 4 + 4);
+        // repr(C): u32 + pad4 + 3×isize = 32 bayt
+        assert_eq!(std::mem::size_of::<HostApi>(), 32);
     }
 }
