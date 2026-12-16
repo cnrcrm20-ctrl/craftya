@@ -558,6 +558,9 @@ impl State {
             inventory.slots[i] = Some(craftya_core::inventory::ItemStack::new(item, 64));
         }
 
+        // HUD — device/queue State'e taşınmadan önce
+        let hud = Hud::new(&device, &queue, format, assets)?;
+
         Ok(State {
             window,
             surface,
@@ -588,7 +591,7 @@ impl State {
             fps_last: Instant::now(),
             water_frame_count: 0,
             touch: TouchState::default(),
-            hud: Hud::new(&device, &queue, format, assets)?,
+            hud,
             fps_value: 0,
         })
     }
@@ -1024,8 +1027,8 @@ impl State {
             if let Some((_, _, _, lx, ly)) = self.touch.dpad {
                 let bw = d * 0.34;
                 rects.push(Rect {
-                    x: lx - bw / 2.0,
-                    y: ly - bw / 2.0,
+                    x: lx as f32 - bw / 2.0,
+                    y: ly as f32 - bw / 2.0,
                     w: bw,
                     h: bw,
                     rgba: [1.0, 1.0, 1.0, 0.28],
