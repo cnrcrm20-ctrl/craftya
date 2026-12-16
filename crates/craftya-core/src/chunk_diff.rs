@@ -56,7 +56,7 @@ impl ChunkDiff {
 /// yakalama hatasını (yanlış chunk) da `pos_mismatch` ile bildirir.
 pub fn diff_chunks(vanilla: &Chunk, ours: &Chunk) -> ChunkDiff {
     let mut diff = ChunkDiff::default();
-    if vanilla.pos() != ours.pos() {
+    if vanilla.pos != ours.pos {
         // Pozisyon farklı: yine de içeriği karşılaştır, ama rapora ekle.
         diff.push(BlockMismatch {
             lx: 0,

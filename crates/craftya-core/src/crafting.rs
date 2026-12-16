@@ -63,7 +63,10 @@ fn normalize(grid: &[Vec<Option<ItemStack>>]) -> Option<Vec<Vec<Option<u16>>>> {
 }
 
 /// Grid ilk tarifle eşleşiyorsa sonucu döndürür.
-pub fn find_recipe(grid: &[Vec<Option<ItemStack>>], recipes: &[Recipe]) -> Option<&Recipe> {
+pub fn find_recipe<'a>(
+    grid: &[Vec<Option<ItemStack>>],
+    recipes: &'a [Recipe],
+) -> Option<&'a Recipe> {
     let norm = normalize(grid)?;
     recipes
         .iter()
@@ -115,25 +118,25 @@ pub fn vanilla_recipes() -> Vec<Recipe> {
     vec![
         // 1 meşe kütüğü → 4 tahta kalas
         Recipe {
-            pattern: vec![vec![stack(STATE_OAK_LOG, 1)]],
+            pattern: vec![vec![Some(STATE_OAK_LOG)]],
             result: ItemStack::new(STATE_PLANKS, 4),
         },
         // 2 kalas (dikey) → 4 çubuk
         Recipe {
-            pattern: vec![vec![stack(STATE_PLANKS, 1)], vec![stack(STATE_PLANKS, 1)]],
+            pattern: vec![vec![Some(STATE_PLANKS)], vec![Some(STATE_PLANKS)]],
             result: ItemStack::new(ITEM_STICK, 4),
         },
         // 4 kalas (2×2) → tezgah
         Recipe {
             pattern: vec![
-                vec![stack(STATE_PLANKS, 1), stack(STATE_PLANKS, 1)],
-                vec![stack(STATE_PLANKS, 1), stack(STATE_PLANKS, 1)],
+                vec![Some(STATE_PLANKS), Some(STATE_PLANKS)],
+                vec![Some(STATE_PLANKS), Some(STATE_PLANKS)],
             ],
             result: ItemStack::new(STATE_CRAFTING_TABLE, 1),
         },
         // kömür + çubuk (dikey) → 4 meşale
         Recipe {
-            pattern: vec![vec![stack(ITEM_COAL, 1)], vec![stack(ITEM_STICK, 1)]],
+            pattern: vec![vec![Some(ITEM_COAL)], vec![Some(ITEM_STICK)]],
             result: ItemStack::new(STATE_TORCH, 4),
         },
     ]
