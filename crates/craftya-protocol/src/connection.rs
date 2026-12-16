@@ -7,6 +7,7 @@
 use std::io;
 use std::net::TcpStream;
 
+use crate::deflate::{zlib_compress, zlib_decompress};
 use crate::frame::{read_frame, write_frame, ByteReader};
 use crate::status::{parse_status, StatusResponse};
 use crate::varint::{write_string, write_varint};
@@ -51,20 +52,67 @@ impl Connection {
         })
     }
 
-    /// Paket id + gövde gönderir (çerçeve: VarInt uzunluk).
+    /// Paket id + gövde gönderir. Sıkıştırma eşiği aktifse çerçeve katmanı uygulanır.
     pub fn send_packet(&mut self, packet_id: i32, body: &[u8]) -> io::Result<()> {
         let mut payload = Vec::with_capacity(body.len() + 5);
         write_varint(&mut payload, packet_id);
         payload.extend_from_slice(body);
-        write_frame(&mut self.stream, &payload)
+        self.write_logical_frame(&payload)
     }
 
-    /// Bir paket okur: (id, gövde).
+    /// Bir paket okur: (id, gövde). Sıkıştırma eşiği aktifse çözülür.
     pub fn read_packet(&mut self) -> io::Result<(i32, Vec<u8>)> {
-        let frame = read_frame(&mut self.stream)?;
+        let frame = self.read_logical_frame()?;
         let mut r = ByteReader::new(&frame);
         let id = r.varint()?;
         Ok((id, r.rest().to_vec()))
+    }
+
+    /// Sıkıştırma katmanı uygulanmış çerçeve oku.
+    ///
+    /// Protokol: Set Compression sonrası her çerçeve
+    /// `[VeriUzunluğu VarInt][payload]` şeklindedir. Uzunluk 0 ise payload
+    /// hamdir; değilse payload bir zlib akışıdır ve uzunlukla eşleşmelidir.
+    fn read_logical_frame(&mut self) -> io::Result<Vec<u8>> {
+        let frame = read_frame(&mut self.stream)?;
+        if self.compression_threshold < 0 {
+            return Ok(frame);
+        }
+        let mut r = ByteReader::new(&frame);
+        let data_len = r.varint()?;
+        let rest = r.rest();
+        if data_len == 0 {
+            return Ok(rest.to_vec());
+        }
+        let out = zlib_decompress(rest)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+        if out.len() != data_len as usize {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "sıkıştırılmış veri uzunluğu uyuşmuyor",
+            ));
+        }
+        Ok(out)
+    }
+
+    /// Sıkıştırma katmanı uygulanmış çerçeve yaz.
+    ///
+    /// Eşik >= 0 iken: payload uzunluğu >= eşik ise zlib sıkıştırılır,
+    /// değilse uzunluk 0 önekiyle ham gönderilir.
+    fn write_logical_frame(&mut self, payload: &[u8]) -> io::Result<()> {
+        if self.compression_threshold < 0 {
+            return write_frame(&mut self.stream, payload);
+        }
+        let mut frame = Vec::with_capacity(payload.len() + 8);
+        if payload.len() >= self.compression_threshold as usize {
+            let compressed = zlib_compress(payload);
+            write_varint(&mut frame, compressed.len() as i32);
+            frame.extend_from_slice(&compressed);
+        } else {
+            write_varint(&mut frame, 0);
+            frame.extend_from_slice(payload);
+        }
+        write_frame(&mut self.stream, &frame)
     }
 
     /// Handshake paketi (id 0x00): protokol + adres + port + hedef durum.
@@ -331,6 +379,146 @@ mod tests {
         conn.login_start("Alex", [0u8; 16]).unwrap();
         match conn.read_login_event().unwrap() {
             LoginEvent::Disconnect(msg) => assert_eq!(msg, "Sunucu dolu"),
+            other => panic!("Disconnect bekleniyordu: {other:?}"),
+        }
+
+        server.join().unwrap();
+    }
+
+    /// Sunucu Set Compression gönderir → Success sıkıştırılmış gelir.
+    #[test]
+    fn compressed_login_success_roundtrip() {
+        use crate::deflate::zlib_compress;
+        use crate::varint::write_varint;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let _ = read_frame(&mut sock).unwrap(); // handshake
+            let _ = read_frame(&mut sock).unwrap(); // login start
+
+            // Set Compression(16) — henüz sıkıştırılmamış gönderilir
+            let mut body = Vec::new();
+            write_varint(&mut body, LOGIN_SET_COMPRESSION);
+            write_varint(&mut body, 16);
+            write_frame(&mut sock, &body).unwrap();
+
+            // Login Success — payload 16+ bayt → sıkıştırılmış çerçeve
+            let mut payload = Vec::new();
+            write_varint(&mut payload, LOGIN_SUCCESS);
+            payload.extend_from_slice(&[9u8; 16]);
+            write_string(&mut payload, "ZorluOyuncu");
+            write_varint(&mut payload, 0);
+            assert!(payload.len() >= 16, "test önkoşulu");
+            let compressed = zlib_compress(&payload);
+            let mut frame = Vec::new();
+            write_varint(&mut frame, compressed.len() as i32);
+            frame.extend_from_slice(&compressed);
+            write_frame(&mut sock, &frame).unwrap();
+        });
+
+        let mut conn = Connection::connect("127.0.0.1", addr.port()).unwrap();
+        conn.handshake(767, "127.0.0.1", addr.port(), NEXT_LOGIN).unwrap();
+        conn.login_start("ZorluOyuncu", [9u8; 16]).unwrap();
+
+        match conn.read_login_event().unwrap() {
+            LoginEvent::SetCompression(16) => {}
+            other => panic!("SetCompression bekleniyordu: {other:?}"),
+        }
+        assert_eq!(conn.compression_threshold, 16);
+        match conn.read_login_event().unwrap() {
+            LoginEvent::Success { uuid, username } => {
+                assert_eq!(uuid, [9u8; 16]);
+                assert_eq!(username, "ZorluOyuncu");
+            }
+            other => panic!("Success bekleniyordu: {other:?}"),
+        }
+
+        server.join().unwrap();
+    }
+
+    /// Eşik sonrası küçük paket: uzunluk 0 önekiyle ham gider.
+    #[test]
+    fn small_packet_after_compression_uses_zero_prefix() {
+        use crate::varint::write_varint;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            let _ = read_frame(&mut sock).unwrap();
+            let _ = read_frame(&mut sock).unwrap();
+
+            let mut body = Vec::new();
+            write_varint(&mut body, LOGIN_SET_COMPRESSION);
+            write_varint(&mut body, 256);
+            write_frame(&mut sock, &body).unwrap();
+
+            // Küçük disconnect → payload < 256 → [00] + ham
+            let mut payload = Vec::new();
+            write_varint(&mut payload, LOGIN_DISCONNECT);
+            write_string(&mut payload, "tamam");
+            let mut frame = Vec::new();
+            write_varint(&mut frame, 0); // veri uzunluğu 0 = ham
+            frame.extend_from_slice(&payload);
+            write_frame(&mut sock, &frame).unwrap();
+        });
+
+        let mut conn = Connection::connect("127.0.0.1", addr.port()).unwrap();
+        conn.handshake(767, "127.0.0.1", addr.port(), NEXT_LOGIN).unwrap();
+        conn.login_start("Alex", [0u8; 16]).unwrap();
+        let _ = conn.read_login_event().unwrap(); // SetCompression(256)
+        match conn.read_login_event().unwrap() {
+            LoginEvent::Disconnect(msg) => assert_eq!(msg, "tamam"),
+            other => panic!("Disconnect bekleniyordu: {other:?}"),
+        }
+
+        server.join().unwrap();
+    }
+
+    /// Eşik sonrası büyük paket: zlib sıkıştırılır ve çözülür.
+    #[test]
+    fn large_packet_after_compression_is_compressed() {
+        use crate::deflate::zlib_compress;
+        use crate::varint::write_varint;
+
+        let big_msg = "Craftya çok büyük bir mesaj! ".repeat(20); // ~580 bayt
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = {
+            let big_msg = big_msg.clone();
+            thread::spawn(move || {
+                let (mut sock, _) = listener.accept().unwrap();
+                let _ = read_frame(&mut sock).unwrap();
+                let _ = read_frame(&mut sock).unwrap();
+
+                let mut body = Vec::new();
+                write_varint(&mut body, LOGIN_SET_COMPRESSION);
+                write_varint(&mut body, 8);
+                write_frame(&mut sock, &body).unwrap();
+
+                let mut payload = Vec::new();
+                write_varint(&mut payload, LOGIN_DISCONNECT);
+                write_string(&mut payload, &big_msg);
+                assert!(payload.len() >= 8);
+                let compressed = zlib_compress(&payload);
+                let mut frame = Vec::new();
+                write_varint(&mut frame, compressed.len() as i32);
+                frame.extend_from_slice(&compressed);
+                write_frame(&mut sock, &frame).unwrap();
+            })
+        };
+
+        let mut conn = Connection::connect("127.0.0.1", addr.port()).unwrap();
+        conn.handshake(767, "127.0.0.1", addr.port(), NEXT_LOGIN).unwrap();
+        conn.login_start("Alex", [0u8; 16]).unwrap();
+        let _ = conn.read_login_event().unwrap(); // SetCompression(8)
+        match conn.read_login_event().unwrap() {
+            LoginEvent::Disconnect(msg) => assert_eq!(msg, big_msg),
             other => panic!("Disconnect bekleniyordu: {other:?}"),
         }
 

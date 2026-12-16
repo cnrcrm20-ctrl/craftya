@@ -300,17 +300,47 @@ fn read_value(ty: TagType, cur: &mut Cursor) -> Result<Value, NbtError> {
     })
 }
 
+/// Kök compound'u adıyla çözer + tüketilen bayt sayısı.
+pub fn parse_full(data: &[u8]) -> Result<(String, Value, usize), NbtError> {
+    parse_inner(data, true)
+}
+
 /// Tam NBT belgesini çözer: kök etiket adı + compound değer.
-/// Artan baytlar yok sayılır (uzunluk aşımına izin verilmez ama fazlası sessizce göz ardı edilir).
 pub fn parse(data: &[u8]) -> Result<(String, Value), NbtError> {
+    let (name, value, _) = parse_full(data)?;
+    Ok((name, value))
+}
+
+/// Ağ (network) NBT: 1.20.2+ köksüzsüz kök — ad yok, doğrudan payload.
+/// Tespit: adlı kökte ad uzunluğu 00 00 olur; köksüzsüzde ilk alan etiketi gelir
+/// (etiket id 0 olamaz → ayrıştırma güvenilir).
+/// Tüketilen bayt sayısını döndürür (paket akışında ilerlemek için).
+pub fn parse_network(data: &[u8]) -> Result<(Value, usize), NbtError> {
+    if data.first().copied() != Some(TagType::Compound as u8) {
+        return Err(NbtError::NotCompound(data.first().copied().unwrap_or(0)));
+    }
+    if data.len() >= 3 && data[1] == 0 && data[2] == 0 {
+        let (_, value, consumed) = parse_inner(data, true)?;
+        Ok((value, consumed))
+    } else {
+        let (_, value, consumed) = parse_inner(data, false)?;
+        Ok((value, consumed))
+    }
+}
+
+fn parse_inner(data: &[u8], named: bool) -> Result<(String, Value, usize), NbtError> {
     let mut cur = Cursor::new(data);
     let id = cur.u8()?;
     if id != TagType::Compound as u8 {
         return Err(NbtError::NotCompound(id));
     }
-    let name = cur.string()?;
+    let name = if named {
+        cur.string()?
+    } else {
+        String::new()
+    };
     let value = read_value(TagType::Compound, &mut cur)?;
-    Ok((name, value))
+    Ok((name, value, cur.pos))
 }
 
 /// Kök compound'u yazar: `tag(10) + ad + payload`.

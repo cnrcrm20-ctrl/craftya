@@ -84,9 +84,24 @@ impl<'a> ByteReader<'a> {
         Ok(s)
     }
 
+    pub fn u8(&mut self) -> io::Result<u8> {
+        Ok(self.take(1)?[0])
+    }
+
     pub fn u16(&mut self) -> io::Result<u16> {
         let b = self.take(2)?;
         Ok(u16::from_be_bytes([b[0], b[1]]))
+    }
+
+    pub fn i32(&mut self) -> io::Result<i32> {
+        let b = self.take(4)?;
+        Ok(i32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    /// `n` bayt atla.
+    pub fn skip(&mut self, n: usize) -> io::Result<()> {
+        self.take(n)?;
+        Ok(())
     }
 
     pub fn i64(&mut self) -> io::Result<i64> {

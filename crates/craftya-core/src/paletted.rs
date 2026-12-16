@@ -28,6 +28,13 @@ fn write_at(data: &mut [u64], idx: usize, bits: u8, value: u16) {
     *long = (*long & !(mask << offset)) | (((value as u64) & mask) << offset);
 }
 
+/// Ham long dizisinden tek indeksli değeri okur (spanning'siz paketleme).
+/// Ağ/çözümleme katmanları için halka açık yardımcı.
+pub fn unpack_entry(data: &[u64], idx: usize, bits: u8) -> u16 {
+    debug_assert!(bits > 0);
+    read_at(data, idx, bits)
+}
+
 fn read_at(data: &[u64], idx: usize, bits: u8) -> u16 {
     debug_assert!(bits > 0);
     let per_long = (64 / bits as usize).max(1);
