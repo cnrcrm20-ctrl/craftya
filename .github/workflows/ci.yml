@@ -33,3 +33,49 @@ jobs:
       - name: Report failure
         if: failure()
         run: python3 .github/scripts/ci-report.py test.log build.log
+
+  android:
+    name: android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.6"
+      - uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r26d
+      - name: cargo ndk (arm64-v8a, release .so)
+        shell: bash
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          set -o pipefail
+          cargo install cargo-ndk --locked
+          cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --release --lib -p craftya-render 2>&1 | tee ndk.log
+          ls -la android/app/src/main/jniLibs/arm64-v8a/
+      - name: Gradle assembleDebug
+        shell: bash
+        run: |
+          set -o pipefail
+          cd android
+          gradle assembleDebug --no-daemon 2>&1 | tee ../gradle.log
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: craftya-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Report failure
+        if: failure()
+        run: |
+          { [ -f ndk.log ] && tail -c 20000 ndk.log; } || true
+          { [ -f gradle.log ] && tail -c 20000 gradle.log; } || true

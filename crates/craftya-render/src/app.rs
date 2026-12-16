@@ -876,6 +876,11 @@ impl State {
 /// Pencereyi açar ve oyun döngüsünü çalıştırır (async — GPU kurulumu içerir).
 pub async fn run_app() -> Result<(), Box<dyn std::error::Error>> {
     let event_loop = EventLoop::new()?;
+    run_with_event_loop(event_loop).await
+}
+
+/// Ortak olay döngüsü gövdesi — masaüstü `run_app` ve Android `android_main` paylaşır.
+async fn run_with_event_loop(event_loop: EventLoop<()>) -> Result<(), Box<dyn std::error::Error>> {
     let window = Arc::new(
         WindowBuilder::new()
             .with_title("Craftya")
@@ -965,4 +970,19 @@ pub async fn run_app() -> Result<(), Box<dyn std::error::Error>> {
     })?;
 
     Ok(())
+}
+
+/// Android NativeActivity girişi — android-activity sözleşmesi (M8).
+/// `libcraftya_render.so` bu sembolü arar; event loop `android_app` ile kurulur.
+#[cfg(target_os = "android")]
+#[no_mangle]
+fn android_main(app: android_activity::AndroidApp) {
+    use winit::platform::android::EventLoopBuilderExtAndroid;
+    let event_loop = winit::event_loop::EventLoopBuilder::new()
+        .with_android_app(app)
+        .build()
+        .expect("event loop kurulamadı");
+    if let Err(e) = pollster::block_on(run_with_event_loop(event_loop)) {
+        eprintln!("craftya android hatası: {e}");
+    }
 }

@@ -1,0 +1,17 @@
+// Craftya Android projesi (M8) — NativeActivity, kod yok (hasCode=false).
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "craftya"
+include ":app"
