@@ -19,7 +19,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Window, WindowBuilder};
 
 use crate::camera::Camera;
-use crate::mesh::{build_chunk_meshes, ChunkMeshes};
+use crate::mesh::{build_chunk_meshes, ChunkMeshes, Vertex};
 use crate::texture_map::{build_atlas, load_strip, Atlas, StripTexture};
 
 /// Hotbar'daki öğeler (blok state id'leri) — 1-9 tuşları.
