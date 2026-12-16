@@ -22,6 +22,8 @@ Aynı dünya, aynı protokol, native performans (mobilde 60+ FPS, PC'de 700+ FPS
 
 ## M0 — Tamamlandı ✅
 
+- **CI**: GitHub Actions ile her push'da `cargo test --workspace` + release build
+  (başarısızlıkta hata detayları annotation + check-run çıktısına yazılır)
 - Cargo workspace: `craftya-core`, `craftya-worldgen`, `craftya-protocol`
 - `PalettedContainer`: vanilla ağ biçiminde bit-paketleme (spanning'siz long'lar,
   4→8 bit büyüme, global palette geçişi) + network roundtrip testleri
