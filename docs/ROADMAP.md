@@ -18,7 +18,7 @@ Aynı dünya, aynı protokol, native performans (mobilde 60+ FPS, PC'de 700+ FPS
 | M6 Oynanış: kırma, envanter, crafting | ✅ Tamamlandı (çekirdek; UI + ses çıkışı açık) |
 | M7 Multiplayer: hareket, entity, oyuncular | ✅ Tamamlandı (protokol + entity store; canlı sunucu doğrulama açık) |
 | Ses paketi (vanilla-aktif mp3) | ✅ 595 dosya + sounds.json (1608 olay) |
-| M8 Android hedefi + dokunmatik kontroller | ⬜ |
+| M8 Android hedefi + dokunmatik kontroller | ✅ Tamamlandı (NativeActivity APK CI artifact; touch joystick/butonlar, gomulu HUD + splash) |
 | M9 Microsoft girişi + skin | ✅ Tamamlandı (device-code → XBL → XSTS → MC; offline mock tam akış) |
 | M10 Native mod sistemi | ✅ Tamamlandı (Fabric json/zip/semver + otomatik SDK adaptasyonu + dlopen ABI) |
 | M11 LOD (1024 chunk görüş) + performans | ✅ Tamamlandı (ChunkManager akış r=16 → 1089 chunk, frame bütçesi, Far→su atla; FPS ölçümü M8'de) |
@@ -142,6 +142,48 @@ Aynı dünya, aynı protokol, native performans (mobilde 60+ FPS, PC'de 700+ FPS
 - `craftya-assets/src/sounds.rs`: SoundIndex (anahtar = uzantısız yol),
   prefix sorgu, symphonia ile mp3 probe testi — 5 test
 - Açık: ses çıkışı (oynatma), olay→çalma entegrasyonu
+
+## M8 — Android hedefi + dokunmatik — Tamamlandı ✅ (16.12)
+
+- `android/`: NativeActivity (hasCode=false, landscape fullscreen, minSdk 26),
+  Gradle 8.6 + AGP 8.4.2, `lib_name=craftya_render`; wrapper yok (CI pinned)
+- render: `crate-type=["cdylib","rlib"]`, `#[no_mangle] android_main` →
+  `EventLoopBuilder::with_android_app`; `run_with_event_loop` ortak gövde
+- CI `android APK` job: NDK r26d + cargo-ndk (arm64-v8a, --lib, --release) +
+  `gradle assembleDebug` → `craftya-debug-apk` artifact; Maven flake retry
+- Dokunmatik (çok parmak): sol alt yüzen joystick (WASD), sağ kenar
+  JUMP/BREAK/PLACE butonları, kalan alan bakış sürükleme; klavye ile birleşik
+- Gömülü HUD (`hud.rs`): renkli dikdörtgen pipeline + ascii.png metin +
+  hotbar/seçim sprite; özel açılış ekranı (3 sn fade + CRAFTYA + ipucu),
+  FPS+chunk durum satırı, mobilde 2× hotbar; arayüz pencere başlığına bağlı değil
+
+## M9 — Microsoft girişi + skin — Tamamlandı ✅ (16.12)
+
+- `craftya-auth`: HttpClient trait + ureq; device-code → token poll
+  (Pending/Success/Denied) → Xbox Live authenticate → XSTS authorize (XErr→Denied)
+  → Minecraft login → profile/skin; `validate_skin_png` (64×64 | 64×32)
+- MockHttp ile offline tam akış testi (10 test); MS_CLIENT_ID canlı doğrulama açık
+
+## M10 — Native mod sistemi — Tamamlandı ✅ (16.12)
+
+- `craftya-mods`: json/zip(stored+deflate)/semver(range subset)/fabric metadata
+  keşfi; `bootstrap(mods_dir, Env) → ModReport`; Java entrypoint → RequiresJvm,
+  yanlış yan → Skipped, çift SDK (jar+native) → Paired otomatik uyarlama,
+  fabric-api → builtin katman
+- `native.rs`: libloading dlopen, ABI v1 HostApi (user_data + log/register_tick),
+  abi mismatch → init -2; `hello-native-mod` örnek .so + CI'da `cargo build`
+  adımıyla üretilip test ediliyor (34+2 test)
+
+## M11 — LOD + akış — Tamamlandı ✅ (16.12)
+
+- `craftya-core/lod.rs`: `LodLevel{Full,Far}`, `lod_level_for_distance` (12 chunk
+  eşiği), 16×16→8×8 downsample (yükseklik maks, biyom mod) — testli
+- `craftya-core/manager.rs`: ChunkManager — istenen `(2r+1)²` küme, bütçeli
+  `pending()` (en yakın önce), `set_center` evict; r=16 → **1089 chunk** (1024+)
+- app: chunk başına GPU tamponu + tek tek draw (tüm dünya tek mesh değil),
+  `stream_chunks` frame başına 6 chunk bütçesi, açılışta 49 senkron chunk,
+  Far chunk'larda su geçişi atlanır (LOD); kır/koy sadece değişen chunk'ı
+  yeniden mesh'ler; başlıkta `chunk n/m` sayacı
 
 ## Parite Test Stratejisi (M4 için)
 
