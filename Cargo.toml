@@ -4,6 +4,7 @@ members = [
     "crates/craftya-core",
     "crates/craftya-worldgen",
     "crates/craftya-protocol",
+    "crates/craftya-assets",
 ]
 
 [workspace.package]

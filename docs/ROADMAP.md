@@ -10,7 +10,8 @@ Aynı dünya, aynı protokol, native performans (mobilde 60+ FPS, PC'de 700+ FPS
 | M0 Workspace + core veri yapıları | ✅ Tamamlandı |
 | M1 NBT codec | ✅ Tamamlandı |
 | M1b Chunk serileştirme (anvil/NBT) | ⬜ |
-| M2 Handshake/Login + Craftya'ya bağlanma | ⬜ |
+| M1c Asset sistemi (assets/ okuyucu) | ✅ Tamamlandı |
+| M2 Handshake/Login + vanilla sunucuya bağlanma | ⬜ |
 | M3 Chunk paketi çözümleme + dünya deposu | ⬜ |
 | M4 Worldgen parite (seed → birebir chunk) | ⬜ |
 | M5 Render (wgpu) + kamera + kontroller | ⬜ |
@@ -44,13 +45,14 @@ Aynı dünya, aynı protokol, native performans (mobilde 60+ FPS, PC'de 700+ FPS
 
 ## Parite Test Stratejisi (M4 için)
 
-1. Craftya sunucusuna vanilla istemciyle bağlan, belirli seed/chunk'ları kaydet (M3).
+1. Offline vanilla test sunucusuna bağlan, belirli seed/chunk'ları kaydet (M3).
 2. Aynı chunk'ları kendi worldgen'imizle üret.
 3. Blok-blok karşılaştır: `chunk_diff` aracı — %100 eşleşme hedefi.
 4. Her uyuşmazlık: protokol/gözlem kaynağına dön, kodu düzelt (kopya yok).
 
 ## Notlar
 
-- `PROTOCOL_VERSION` boş — Craftya handshake'i ile doldurulacak (M2).
+- `PROTOCOL_VERSION` boş — vanilla handshake'i ile doldurulacak (M2).
 - State id listesi placeholder — `reports/blocks.json` ile doğrulanacak (M1/M2).
+- Doku dosyaları `assets/` klasöründen okunur (M1c); kod doku üretmez.
 - index.html mevcut tanıtım sitesidir; launcher/oyun çıktıkça güncellenecek.
