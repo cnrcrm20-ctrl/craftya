@@ -21,6 +21,8 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
+          # cdylib örnek modu dlopen testleri için önce derle
+          cargo build -p hello-native-mod 2>&1 | tee modbuild.log
           cargo test --workspace 2>&1 | tee test.log
       - name: Build release
         if: success()

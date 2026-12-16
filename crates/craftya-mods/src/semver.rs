@@ -79,8 +79,8 @@ fn satisfies_comparator(ver: &Version, tok: &str) -> bool {
         return cmp_ver(ver, &lower) != std::cmp::Ordering::Less
             && cmp_ver(ver, &caret_upper(&lower)) == std::cmp::Ordering::Less;
     }
-    for (op, rest) in [(">=", ""), ("<=", ""), (">", ""), ("<", ""), ("=", "")] {
-        if let Some(v) = rest.strip_prefix(op) {
+    for op in [">=", "<=", ">", "<", "="] {
+        if let Some(v) = tok.strip_prefix(op) {
             let Some(rhs) = Version::parse(v) else { return false };
             return match op {
                 ">=" => cmp_ver(ver, &rhs) != std::cmp::Ordering::Less,
