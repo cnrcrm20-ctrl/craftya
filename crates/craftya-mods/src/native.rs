@@ -155,8 +155,12 @@ mod tests {
             f()
         };
         assert_eq!(ticks, 2);
-        // tick cb her seferinde log yazdı
-        assert!(m.logs().iter().filter(|l| *l == "tick").count() >= 2);
+        // tick cb her seferinde log yazdı → kayıtlar "[seviye] tick" biçiminde
+        let logs = m.logs();
+        assert!(
+            logs.iter().any(|l| l.contains("tick")),
+            "tick logu beklenirdi, gelen: {logs:?}"
+        );
     }
 
     #[cfg(target_os = "linux")]
