@@ -16,6 +16,7 @@ pull_app_log() {
 on_error() {
   local rc=$?
   log "FAILED at bash line ${BASH_LINENO[0]:-unknown}, exit=${rc}"
+  printf 'FAIL run=%s line=%s exit=%s\n' "${GITHUB_RUN_ID:-unknown}" "${BASH_LINENO[0]:-unknown}" "$rc" > android13_status.txt
   adb logcat -d > logcat_full.txt 2>/dev/null || true
   pull_app_log
   tail -100 logcat_full.txt 2>/dev/null || true
@@ -91,3 +92,4 @@ test -s pid_after.txt
 grep -F 'ilk kare çizildi' craftya.log
 ! grep -F 'FATAL EXCEPTION' logcat_full.txt
 log 'Android 13 app launch, first frame, touch controls, and screenshots passed'
+printf 'PASS run=%s\n' "${GITHUB_RUN_ID:-unknown}" > android13_status.txt
