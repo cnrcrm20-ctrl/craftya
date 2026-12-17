@@ -100,6 +100,8 @@ jobs:
   android13-test:
     name: android13 emulator test
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # ekran görüntülerini docs/android13/ altına push eder
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -181,6 +183,24 @@ jobs:
             logcat_tail.txt
           if-no-files-found: ignore
           retention-days: 7
+      - name: Ekran görüntülerini repoya kaydet
+        if: always()
+        shell: bash
+        run: |
+          if ls shot*.png >/dev/null 2>&1; then
+            mkdir -p docs/android13
+            cp -f shot*.png docs/android13/ 2>/dev/null || true
+            cp -f logcat_tail.txt docs/android13/ 2>/dev/null || true
+            git config user.name "craftya-ci"
+            git config user.email "ci@craftya.invalid"
+            git add -f docs/android13
+            if ! git diff --cached --quiet; then
+              git commit -m "docs: Android13 emulatör test görüntüleri [skip ci]"
+              git push origin HEAD:refs/heads/arena/efd3d5ea-craftya
+            fi
+          else
+            echo "ekran görüntüsü bulunamadı — atlanıyor"
+          fi
       - name: Upload failure logs
         if: failure()
         uses: actions/upload-artifact@v4
