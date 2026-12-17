@@ -21,17 +21,38 @@ pub static LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
 
 const MANIFEST: &str = include_str!("../../../assets_manifest.txt");
 
-/// Log dosyasını hazırla: `Android/data/ai.craftya/files/craftya.log`
-/// (yedek: iç depolama). Her açılışta tazelenir.
+/// Log dosyasını hazırla: önce `Android/data/ai.craftya/files/craftya.log`
+/// (kullanıcı erişimi), yazılamazsa iç depolama. Yazılabilirlik PROBE edilir.
+/// Önceki koşum "çıkış tamam" ile bitmemişse [ÖNCEKİ ÇALIŞMA...] damgası eklenir.
 pub fn init_log(app: &android_activity::AndroidApp) {
-    let base = app
-        .external_data_path()
-        .or_else(|| app.internal_data_path());
-    if let Some(base) = base {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(e) = app.external_data_path() {
+        candidates.push(e);
+    }
+    if let Some(i) = app.internal_data_path() {
+        candidates.push(i);
+    }
+    for base in candidates {
         let _ = std::fs::create_dir_all(&base);
         let path = base.join("craftya.log");
-        let _ = std::fs::write(&path, "=== craftya acilis logu ===\n");
+        // Yazılabilirliği dene (created + append)
+        if std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .is_err()
+        {
+            continue;
+        }
+        let prev = std::fs::read_to_string(&path).unwrap_or_default();
+        let mut content = String::from("=== craftya acilis logu ===\n");
+        if !prev.is_empty() && !prev.contains("çıkış tamam") && prev.len() < 16384 {
+            content.push_str("[ÖNCEKİ ÇALIŞMA TAMAMLANMADI (crash/ANR)]\n");
+            content.push_str(&prev);
+        }
+        let _ = std::fs::write(&path, content);
         let _ = LOG_PATH.set(path);
+        return;
     }
 }
 

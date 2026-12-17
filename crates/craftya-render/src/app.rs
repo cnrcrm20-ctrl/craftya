@@ -256,7 +256,7 @@ fn create_depth(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Texture
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Depth32Float,
+            format: wgpu::TextureFormat::Depth24Plus,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         })
@@ -313,7 +313,8 @@ impl State {
                 &wgpu::DeviceDescriptor {
                     label: None,
                     required_features: wgpu::Features::empty(),
-                    required_limits: wgpu::Limits::default(),
+                    // Android'de adapter limitleri düşük olabilir (GL) — adapter'ı iste
+                    required_limits: adapter.limits(),
                 },
                 None,
             )
@@ -537,7 +538,7 @@ impl State {
                     conservative: false,
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
+                    format: wgpu::TextureFormat::Depth24Plus,
                     depth_write_enabled: depth_write,
                     depth_compare: wgpu::CompareFunction::Less,
                     stencil: wgpu::StencilState::default(),
@@ -1577,12 +1578,63 @@ fn run_loop(
 
 /// Android NativeActivity girişi — android-activity sözleşmesi (M8).
 /// `libcraftya_render.so` bu sembolü arar; event loop `android_app` ile kurulur.
-/// ÇIKARIM burada DEĞİL — event loop içinde `Extractor::step` ile parça parça.
+///
+/// Tüm gövde panic hook + catch_unwind ile korumalı: wgpu validation
+/// panikleri dahil her şey craftya.log'a yazılır, süreç düzgün kapanır
+/// (FFI üzerinden unwind = abort yerine temiz çıkış).
 #[cfg(target_os = "android")]
 #[no_mangle]
 fn android_main(app: android_activity::AndroidApp) {
     crate::android_assets::init_log(&app);
+    install_panic_hook();
     platform_log("android_main başladı");
+
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        android_main_inner(app)
+    }));
+    match result {
+        Ok(Ok(())) => platform_log("çıkış tamam"),
+        Ok(Err(e)) => platform_log(&format!("önyükleme hatası: {e}")),
+        Err(panic) => {
+            platform_log(&format!("CRASH (panic): {}", panic_payload(&panic)));
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+fn panic_payload(p: &Box<dyn std::any::Any + Send>) -> String {
+    if let Some(s) = p.downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = p.downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "bilinmeyen panic".to_string()
+    }
+}
+
+/// Panikleri craftya.log'a da yaz (logcat'e ek olarak — kullanıcı dosyayı
+/// Android/data'tan gönderebilsin diye).
+#[cfg(target_os = "android")]
+fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let payload = info.payload();
+        let msg = payload
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_string())
+            .or_else(|| payload.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "bilinmeyen panic".to_string());
+        let loc = info
+            .location()
+            .map(|l| format!("{}:{}", l.file(), l.line()))
+            .unwrap_or_default();
+        crate::app::platform_log(&format!("PANIC: {msg} @ {loc}"));
+    }));
+}
+
+#[cfg(target_os = "android")]
+fn android_main_inner(
+    app: android_activity::AndroidApp,
+) -> Result<(), Box<dyn std::error::Error>> {
     // Hazırlık (dizinler + hazır kontrolü) hızlı; dosya çıkarımı loop içinde
     let mut extractor = crate::android_assets::Extractor::begin(app.clone());
     platform_log("event loop kuruluyor…");
@@ -1590,10 +1642,9 @@ fn android_main(app: android_activity::AndroidApp) {
     let event_loop = winit::event_loop::EventLoopBuilder::new()
         .with_android_app(app)
         .build()
-        .expect("event loop kurulamadı");
+        .map_err(|e| format!("event loop: {e}"))?;
     let step = move |budget: usize| extractor.step(budget);
     let extract_step: Option<Box<dyn FnMut(usize) -> bool>> = Some(Box::new(step));
-    if let Err(e) = pollster::block_on(run_with_event_loop(event_loop, extract_step)) {
-        platform_log(&format!("olay döngüsü hatası: {e}"));
-    }
+    pollster::block_on(run_with_event_loop(event_loop, extract_step))?;
+    Ok(())
 }
