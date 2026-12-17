@@ -1,9 +1,12 @@
-//! APK içine paketlenmiş oyun asset'lerinin ilk açılışta çıkarılması (M8).
+//! APK içine paketlenmiş oyun asset'lerinin chunk'lı çıkarılması (M8/ANR fix).
 //!
 //! `android/` gradle projesi `assets/` klasörünü APK'ya koyar (34 MB);
 //! AAssetManager ile okuyup `internal_data_path()/assets` altına yazar.
-//! `assets_manifest.txt` (repo kökü) tüm dosya listesini tutar — AAssetDir
+//! `assets_manifest.txt` (repo kök) tüm dosya listesini tutar — AAssetDir
 //! alt dizinleri listelemediği için manifest zorunludur.
+//!
+//! ÇIKARIM OLAY DÖNGÜSÜ İÇİNDE parça parça yapılır (`step(budget)`):
+//! uzun blok Android'de ANR ("yanıt vermiyor") tetiklerdi.
 
 use std::ffi::CString;
 use std::io::Read;
@@ -32,81 +35,145 @@ pub fn init_log(app: &android_activity::AndroidApp) {
     }
 }
 
-pub fn ensure_extracted(app: &android_activity::AndroidApp) {
-    let Some(base) = app.internal_data_path() else {
-        crate::app::platform_log("internal_data_path yok — asset çıkarılamıyor");
-        return;
-    };
-    let dest = base.join("assets");
-    let marker = base.join(".assets_ready");
-    let ver = env!("CARGO_PKG_VERSION");
+/// Kademeli asset çıkarıcı: `begin` hazırlık (dizinler + hazır kontrolü),
+/// `step(budget)` her çağrıda en fazla `budget` dosya yazar, `true` = bitti.
+pub struct Extractor {
+    app: android_activity::AndroidApp,
+    lines: Vec<String>,
+    idx: usize,
+    dest: PathBuf,
+    marker: PathBuf,
+    ver: String,
+    ok: u32,
+    fail: u32,
+    done: bool,
+    last_log_decile: usize,
+}
 
-    // Hazır kontrolü: sürüm eşleşmeli + temel dizinler mevcut olmalı
-    if let Ok(old) = std::fs::read_to_string(&marker) {
-        if old == ver && dest.join("block").is_dir() && dest.join("sounds").is_dir() {
-            let _ = ASSETS_ROOT.set(dest);
-            crate::app::platform_log("asset'ler hazır (önceden çıkarılmış)");
-            return;
-        }
-    }
+impl Extractor {
+    pub fn begin(app: android_activity::AndroidApp) -> Extractor {
+        let ver = env!("CARGO_PKG_VERSION").to_string();
+        let lines: Vec<String> = MANIFEST
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect();
+        let base = app.internal_data_path().unwrap_or_default();
+        let dest = base.join("assets");
+        let marker = base.join(".assets_ready");
+        let mut ex = Extractor {
+            app,
+            lines,
+            idx: 0,
+            dest,
+            marker,
+            ver,
+            ok: 0,
+            fail: 0,
+            done: false,
+            last_log_decile: 0,
+        };
 
-    crate::app::platform_log(&format!(
-        "asset çıkarma başlıyor ({} dosya)…",
-        MANIFEST.lines().filter(|l| !l.trim().is_empty()).count()
-    ));
-    let am = app.asset_manager();
-    let mut ok = 0u32;
-    let mut fail = 0u32;
-    for line in MANIFEST.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let out = dest.join(line);
-        if let Some(parent) = out.parent() {
-            if let Err(e) = std::fs::create_dir_all(parent) {
-                crate::app::platform_log(&format!("mkdir {parent:?}: {e}"));
-                fail += 1;
-                continue;
+        // Hazır kontrolü: sürüm eşleşmeli + temel dizinler mevcut olmalı
+        if let Ok(old) = std::fs::read_to_string(&ex.marker) {
+            if old == ex.ver && ex.dest.join("block").is_dir() && ex.dest.join("sounds").is_dir() {
+                let _ = ASSETS_ROOT.set(ex.dest.clone());
+                ex.done = true;
+                crate::app::platform_log("asset'ler hazır (önceden çıkarılmış)");
+                return ex;
             }
         }
-        let Ok(cpath) = CString::new(line) else {
-            continue;
-        };
-        let Some(mut asset) = am.open(&cpath) else {
-            crate::app::platform_log(&format!("APK'da asset yok: {line}"));
-            fail += 1;
-            continue;
-        };
-        let mut buf = Vec::new();
-        if let Err(e) = asset.read_to_end(&mut buf) {
-            crate::app::platform_log(&format!("okuma {line}: {e}"));
-            fail += 1;
-            continue;
+
+        // Benzersiz dizinleri bir kez oluştur (dosya başına create_dir_all yok)
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        for l in &ex.lines {
+            if let Some(p) = std::path::Path::new(l).parent() {
+                let d = ex.dest.join(p);
+                if !dirs.contains(&d) {
+                    dirs.push(d);
+                }
+            }
         }
-        if let Err(e) = std::fs::write(&out, &buf) {
-            crate::app::platform_log(&format!("yazma {line}: {e}"));
-            fail += 1;
-            continue;
+        let mut dir_fail = 0u32;
+        for d in &dirs {
+            if let Err(e) = std::fs::create_dir_all(d) {
+                crate::app::platform_log(&format!("mkdir {d:?}: {e}"));
+                dir_fail += 1;
+            }
         }
-        ok += 1;
-        if ok % 1000 == 0 {
-            crate::app::platform_log(&format!("asset {ok} çıkarıldı…"));
-        }
+        crate::app::platform_log(&format!(
+            "asset çıkarma: {} dosya, {} dizin (hata: {dir_fail})",
+            ex.lines.len(),
+            dirs.len()
+        ));
+        ex
     }
 
-    if fail > 0 {
-        crate::app::platform_log(&format!(
-            "asset çıkarma BAŞARISIZ — {fail} hata, {ok} başarılı"
-        ));
-    } else {
-        if let Err(e) = std::fs::write(&marker, ver) {
-            crate::app::platform_log(&format!("marker yazılamadı: {e}"));
+    /// Bütçe kadar dosya çıkarır; `true` = tüm manifest işlendi.
+    pub fn step(&mut self, budget: usize) -> bool {
+        if self.done {
+            return true;
         }
-        crate::app::platform_log(&format!(
-            "{ok} asset çıkarıldı → {}",
-            dest.display()
-        ));
+        let am = self.app.asset_manager();
+        let end = (self.idx + budget).min(self.lines.len());
+        while self.idx < end {
+            let line = &self.lines[self.idx];
+            self.idx += 1;
+            let out = self.dest.join(line);
+            let Ok(cpath) = CString::new(line.as_str()) else {
+                continue;
+            };
+            let Some(mut asset) = am.open(&cpath) else {
+                crate::app::platform_log(&format!("APK'da asset yok: {line}"));
+                self.fail += 1;
+                continue;
+            };
+            let mut buf = Vec::new();
+            if let Err(e) = asset.read_to_end(&mut buf) {
+                crate::app::platform_log(&format!("okuma {line}: {e}"));
+                self.fail += 1;
+                continue;
+            }
+            if let Err(e) = std::fs::write(&out, &buf) {
+                crate::app::platform_log(&format!("yazma {line}: {e}"));
+                self.fail += 1;
+                continue;
+            }
+            self.ok += 1;
+        }
+        // Her %10'da bir ilerleme logu
+        let decile = (self.idx * 10) / self.lines.len().max(1);
+        if decile > self.last_log_decile {
+            self.last_log_decile = decile;
+            crate::app::platform_log(&format!(
+                "asset çıkarma %{decile} ({} / {})",
+                self.idx,
+                self.lines.len()
+            ));
+        }
+
+        if self.idx >= self.lines.len() {
+            if self.fail > 0 {
+                crate::app::platform_log(&format!(
+                    "asset çıkarma: {} hata, {} başarılı",
+                    self.fail, self.ok
+                ));
+            } else {
+                if let Err(e) = std::fs::write(&self.marker, &self.ver) {
+                    crate::app::platform_log(&format!("marker yazılamadı: {e}"));
+                }
+                crate::app::platform_log(&format!(
+                    "{} asset çıkarıldı → {}",
+                    self.ok,
+                    self.dest.display()
+                ));
+            }
+            let _ = ASSETS_ROOT.set(self.dest.clone());
+            self.done = true;
+            true
+        } else {
+            false
+        }
     }
-    let _ = ASSETS_ROOT.set(dest);
 }

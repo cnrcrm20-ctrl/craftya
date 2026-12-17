@@ -1272,7 +1272,10 @@ pub async fn run_app() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Ortak olay döngüsü gövdesi — masaüstü `run_app` ve Android `android_main` paylaşır.
-async fn run_with_event_loop(event_loop: EventLoop<()>) -> Result<(), Box<dyn std::error::Error>> {
+async fn run_with_event_loop(
+    event_loop: EventLoop<()>,
+    #[cfg(target_os = "android")] extract_step: Option<Box<dyn FnMut(usize) -> bool>>,
+) -> Result<(), Box<dyn std::error::Error>> {
     let window = Arc::new(
         WindowBuilder::new()
             .with_title("Craftya")
@@ -1280,46 +1283,94 @@ async fn run_with_event_loop(event_loop: EventLoop<()>) -> Result<(), Box<dyn st
             .build(&event_loop)?,
     );
 
-    let assets_root = resolve_assets_root();
-    platform_log(&format!("olay döngüsü — asset kökü: {assets_root}"));
-    let assets = match AssetIndex::load(&assets_root) {
-        Ok(a) => {
-            platform_log(&format!("asset index: {} dosya", a.len()));
-            a
-        }
-        Err(e) => {
-            platform_log(&format!("asset index hatası: {e}"));
-            return Err(e.into());
-        }
-    };
-    let strip: StripTexture = load_strip(&assets, "block/water_still.png")?;
-    platform_log(&format!("su şeridi: {} kare", strip.frames));
-    platform_log(&format!(
-        "Craftya hazır | assets: {assets_root} | yarıçap {} chunk (akışlı)",
-        CHUNK_RADIUS
-    ));
+    // ── Android: hazırlık tamamen olay döngüsü içinde, parça parça ──
+    // (uzun tek blok ANR "yanıt vermiyor" tetiklerdi; girdi her turda işlenir)
+    #[cfg(target_os = "android")]
+    {
+        platform_log("olay döngüsü — hazırlık içinde çalışacak (ANR yok)");
+        return run_loop(event_loop, window, None, extract_step);
+    }
 
-    // GPU init: başarısızsa atlas'ı yeniden kurup bir kez daha dene
-    let mut state_opt: Option<State> = None;
-    for attempt in 1..=2u32 {
-        let atlas = build_atlas(&assets)?;
-        match pollster::block_on(State::new(window.clone(), atlas, &strip, &assets)) {
-            Ok(s) => {
-                state_opt = Some(s);
-                break;
+    // ── Masaüstü: hazırlık önceden (hızlı; tek blok sorun değil) ──
+    #[cfg(not(target_os = "android"))]
+    {
+        let assets_root = resolve_assets_root();
+        platform_log(&format!("olay döngüsü — asset kökü: {assets_root}"));
+        let assets = match AssetIndex::load(&assets_root) {
+            Ok(a) => {
+                platform_log(&format!("asset index: {} dosya", a.len()));
+                a
             }
             Err(e) => {
-                platform_log(&format!("gpu init #{attempt} hatası: {e}"));
-                std::thread::sleep(std::time::Duration::from_millis(700));
+                platform_log(&format!("asset index hatası: {e}"));
+                return Err(e.into());
+            }
+        };
+        let strip: StripTexture = load_strip(&assets, "block/water_still.png")?;
+        platform_log(&format!("su şeridi: {} kare", strip.frames));
+        platform_log(&format!(
+            "Craftya hazır | assets: {assets_root} | yarıçap {} chunk (akışlı)",
+            CHUNK_RADIUS
+        ));
+
+        // GPU init: başarısızsa atlas'ı yeniden kurup bir kez daha dene
+        let mut state_opt: Option<State> = None;
+        for attempt in 1..=2u32 {
+            let atlas = build_atlas(&assets)?;
+            match pollster::block_on(State::new(window.clone(), atlas, &strip, &assets)) {
+                Ok(s) => {
+                    state_opt = Some(s);
+                    break;
+                }
+                Err(e) => {
+                    platform_log(&format!("gpu init #{attempt} hatası: {e}"));
+                    std::thread::sleep(std::time::Duration::from_millis(700));
+                }
             }
         }
+        let Some(mut state) = state_opt else {
+            platform_log("gpu init tamamen başarısız (2 deneme)");
+            return Err("gpu başlatılamadı (2 deneme)".into());
+        };
+        state.water_frame_count = strip.frames;
+        platform_log("state hazır — olay döngüsü çalışıyor");
+
+        return run_loop(event_loop, window, Some(state), None);
     }
-    let Some(mut state) = state_opt else {
-        platform_log("gpu init tamamen başarısız (2 deneme)");
-        return Err("gpu başlatılamadı (2 deneme)".into());
+}
+
+/// Açılış aşaması (Android önyüklemesi — ANR'sız kademeli init).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BootPhase {
+    Extract,
+    Load,
+    Gpu,
+    Ready,
+}
+
+/// Ortak olay döngüsü. `pre_state` varsa doğrudan çalışır (masaüstü);
+/// yoksa Extract → Load → Gpu aşamalarını `AboutToWait`'te, girdi
+/// işleyerek ilerletir (Android: uzun hazırlık blokları ANR tetiklerdi).
+fn run_loop(
+    event_loop: EventLoop<()>,
+    window: Arc<Window>,
+    pre_state: Option<State>,
+    mut extract_step: Option<Box<dyn FnMut(usize) -> bool>>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut state = pre_state;
+    let mut phase = if state.is_some() {
+        BootPhase::Ready
+    } else if extract_step.is_some() {
+        BootPhase::Extract
+    } else {
+        BootPhase::Load
     };
-    state.water_frame_count = strip.frames;
-    platform_log("state hazır — olay döngüsü çalışıyor");
+    let mut assets_slot: Option<AssetIndex> = None;
+    let mut strip_slot: Option<StripTexture> = None;
+    let mut gpu_attempt: u32 = 1;
+    let mut gpu_next_retry = Instant::now();
+    let boot_err: std::rc::Rc<std::cell::RefCell<Option<String>>> = Default::default();
+    let boot_err_out = boot_err.clone();
 
     event_loop.run(move |event, elwt| {
         #[cfg(target_os = "android")]
@@ -1333,7 +1384,11 @@ async fn run_with_event_loop(event_loop: EventLoop<()>) -> Result<(), Box<dyn st
                 }
                 match event {
                     WindowEvent::CloseRequested => elwt.exit(),
-                    WindowEvent::Resized(size) => state.resize(size.width, size.height),
+                    WindowEvent::Resized(size) => {
+                        if let Some(st) = state.as_mut() {
+                            st.resize(size.width, size.height);
+                        }
+                    }
                     WindowEvent::KeyboardInput {
                         event:
                             KeyEvent {
@@ -1344,26 +1399,35 @@ async fn run_with_event_loop(event_loop: EventLoop<()>) -> Result<(), Box<dyn st
                         ..
                     } => {
                         if code == KeyCode::Escape && key_state == ElementState::Pressed {
-                            state.grabbed = false;
+                            if let Some(st) = state.as_mut() {
+                                st.grabbed = false;
+                            }
                             let _ = window.set_cursor_grab(CursorGrabMode::None);
                             window.set_cursor_visible(true);
-                        } else {
-                            state.key(code, key_state);
+                        } else if let Some(st) = state.as_mut() {
+                            st.key(code, key_state);
                         }
                     }
-                    WindowEvent::MouseInput { state: btn_state, button, .. } => {
-                        if btn_state == ElementState::Pressed && !state.grabbed {
-                            state.grabbed = true;
+                    WindowEvent::MouseInput {
+                        state: btn_state,
+                        button,
+                        ..
+                    } => {
+                        let Some(st) = state.as_mut() else {
+                            return;
+                        };
+                        if btn_state == ElementState::Pressed && !st.grabbed {
+                            st.grabbed = true;
                             let _ = window
                                 .set_cursor_grab(CursorGrabMode::Confined)
                                 .or_else(|_| window.set_cursor_grab(CursorGrabMode::Locked));
                             window.set_cursor_visible(false);
                             return;
                         }
-                        if btn_state == ElementState::Pressed && state.grabbed {
+                        if btn_state == ElementState::Pressed && st.grabbed {
                             match button {
-                                MouseButton::Left => state.break_block(),
-                                MouseButton::Right => state.place_block(),
+                                MouseButton::Left => st.break_block(),
+                                MouseButton::Right => st.place_block(),
                                 _ => {}
                             }
                         }
@@ -1373,13 +1437,21 @@ async fn run_with_event_loop(event_loop: EventLoop<()>) -> Result<(), Box<dyn st
                             MouseScrollDelta::LineDelta(_, y) => y,
                             MouseScrollDelta::PixelDelta(p) => p.y as f32 / 40.0,
                         };
-                        state.scroll(dy);
+                        if let Some(st) = state.as_mut() {
+                            st.scroll(dy);
+                        }
                     }
-                    WindowEvent::Touch(touch) => state.touch_event(&touch),
+                    WindowEvent::Touch(touch) => {
+                        if let Some(st) = state.as_mut() {
+                            st.touch_event(&touch);
+                        }
+                    }
                     WindowEvent::RedrawRequested => {
-                        state.update();
-                        if let Err(e) = state.render() {
-                            state.on_render_error(&e);
+                        if let Some(st) = state.as_mut() {
+                            st.update();
+                            if let Err(e) = st.render() {
+                                st.on_render_error(&e);
+                            }
                         }
                     }
                     _ => {}
@@ -1388,31 +1460,132 @@ async fn run_with_event_loop(event_loop: EventLoop<()>) -> Result<(), Box<dyn st
             Event::DeviceEvent {
                 event: DeviceEvent::MouseMotion { delta },
                 ..
-            } => state.mouse(delta.0 as f32, delta.1 as f32),
-            Event::AboutToWait => window.request_redraw(),
+            } => {
+                if let Some(st) = state.as_mut() {
+                    st.mouse(delta.0 as f32, delta.1 as f32);
+                }
+            }
+            Event::AboutToWait => {
+                // Android önyüklemesi: hazırlık aşamaları girdi arasında ilerler.
+                if phase != BootPhase::Ready {
+                    match phase {
+                        BootPhase::Extract => {
+                            let done = match extract_step.as_deref_mut() {
+                                Some(step) => step(400),
+                                None => true,
+                            };
+                            if done {
+                                platform_log("çıkarma tamam — asset index");
+                                phase = BootPhase::Load;
+                            }
+                        }
+                        BootPhase::Load => {
+                            let root = resolve_assets_root();
+                            match AssetIndex::load(&root) {
+                                Ok(a) => {
+                                    platform_log(&format!("asset index: {} dosya", a.len()));
+                                    match load_strip(&a, "block/water_still.png") {
+                                        Ok(s) => {
+                                            platform_log(&format!("su şeridi: {} kare", s.frames));
+                                            assets_slot = Some(a);
+                                            strip_slot = Some(s);
+                                            phase = BootPhase::Gpu;
+                                            gpu_next_retry = Instant::now();
+                                        }
+                                        Err(e) => {
+                                            *boot_err.borrow_mut() = Some(format!("şerit: {e}"));
+                                            elwt.exit();
+                                        }
+                                    }
+                                }
+                                Err(e) => {
+                                    *boot_err.borrow_mut() = Some(format!("asset index: {e}"));
+                                    elwt.exit();
+                                }
+                            }
+                        }
+                        BootPhase::Gpu => {
+                            if Instant::now() >= gpu_next_retry {
+                                let Some(assets) = assets_slot.as_ref() else {
+                                    return;
+                                };
+                                let Some(strip) = strip_slot.as_ref() else {
+                                    return;
+                                };
+                                match build_atlas(assets) {
+                                    Ok(atlas) => match pollster::block_on(State::new(
+                                        window.clone(),
+                                        atlas,
+                                        strip,
+                                        assets,
+                                    )) {
+                                        Ok(mut s) => {
+                                            s.water_frame_count = strip.frames;
+                                            platform_log(&format!(
+                                                "state hazır (gpu #{gpu_attempt})"
+                                            ));
+                                            state = Some(s);
+                                            phase = BootPhase::Ready;
+                                        }
+                                        Err(e) => {
+                                            platform_log(&format!(
+                                                "gpu init #{gpu_attempt}: {e}"
+                                            ));
+                                            gpu_attempt += 1;
+                                            if gpu_attempt > 2 {
+                                                *boot_err.borrow_mut() =
+                                                    Some(format!("gpu başlatılamadı: {e}"));
+                                                elwt.exit();
+                                            } else {
+                                                gpu_next_retry = Instant::now()
+                                                    + std::time::Duration::from_millis(800);
+                                            }
+                                        }
+                                    },
+                                    Err(e) => {
+                                        *boot_err.borrow_mut() = Some(format!("atlas: {e}"));
+                                        elwt.exit();
+                                    }
+                                }
+                            }
+                        }
+                        BootPhase::Ready => {}
+                    }
+                    window.request_redraw();
+                    return;
+                }
+                window.request_redraw();
+            }
             _ => {}
         }
     })?;
 
+    if let Some(e) = boot_err_out.borrow_mut().take() {
+        platform_log(&format!("önyükleme hatası: {e}"));
+        return Err(e.into());
+    }
     Ok(())
 }
 
 /// Android NativeActivity girişi — android-activity sözleşmesi (M8).
 /// `libcraftya_render.so` bu sembolü arar; event loop `android_app` ile kurulur.
+/// ÇIKARIM burada DEĞİL — event loop içinde `Extractor::step` ile parça parça.
 #[cfg(target_os = "android")]
 #[no_mangle]
 fn android_main(app: android_activity::AndroidApp) {
     crate::android_assets::init_log(&app);
     platform_log("android_main başladı");
-    // APK'daki 34 MB oyun asset'ini ilk açılışta çıkar (M8)
-    crate::android_assets::ensure_extracted(&app);
+    // Hazırlık (dizinler + hazır kontrolü) hızlı; dosya çıkarımı loop içinde
+    let mut extractor = crate::android_assets::Extractor::begin(app.clone());
     platform_log("event loop kuruluyor…");
     use winit::platform::android::EventLoopBuilderExtAndroid;
     let event_loop = winit::event_loop::EventLoopBuilder::new()
         .with_android_app(app)
         .build()
         .expect("event loop kurulamadı");
-    if let Err(e) = pollster::block_on(run_with_event_loop(event_loop)) {
+    let step = move |budget: usize| extractor.step(budget);
+    let extract_step: Option<Box<dyn FnMut(usize) -> bool>> = Some(Box::new(step));
+    if let Err(e) = pollster::block_on(run_with_event_loop(event_loop, extract_step)) {
         platform_log(&format!("olay döngüsü hatası: {e}"));
     }
 }
