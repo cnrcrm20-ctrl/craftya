@@ -150,8 +150,8 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            set -Eeuo pipefail
-            trap 'rc=$?; echo "FAILED script line $LINENO exit $rc" >> android13_trace.txt; adb logcat -d > logcat_full.txt 2>/dev/null || true; exit $rc' ERR
+            set -eu
+            : > android13_trace.txt
             echo 'waiting for emulator boot' >> android13_trace.txt
             adb wait-for-device shell 'while [[ -z $(getprop sys.boot_completed) ]]; do sleep 1; done'
             echo 'setting emulator resolution' >> android13_trace.txt
@@ -235,7 +235,7 @@ jobs:
         if: always() && github.event_name == 'push'
         shell: bash
         run: |
-          if ls shot*.png craftya.log logcat_full.txt >/dev/null 2>&1; then
+          if ls shot*.png craftya.log logcat_full.txt activity_dump.txt android13_trace.txt >/dev/null 2>&1; then
             mkdir -p docs/android13
             cp -f shot*.png docs/android13/ 2>/dev/null || true
             cp -f craftya.log logcat_full.txt logcat_tail.txt activity_dump.txt android13_trace.txt docs/android13/ 2>/dev/null || true
