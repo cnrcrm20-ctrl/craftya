@@ -174,19 +174,16 @@ jobs:
         if: always() && github.event_name == 'push'
         shell: bash
         run: |
-          if ls shot*.png craftya.log logcat_full.txt activity_dump.txt android13_trace.txt pid_after.txt android13_status.txt >/dev/null 2>&1; then
-            mkdir -p docs/android13
-            cp -f shot*.png docs/android13/ 2>/dev/null || true
-            cp -f craftya.log logcat_full.txt logcat_tail.txt activity_dump.txt android13_trace.txt pid_after.txt android13_status.txt docs/android13/ 2>/dev/null || true
-            git config user.name "craftya-ci"
-            git config user.email "ci@craftya.invalid"
-            git add -f docs/android13
-            if ! git diff --cached --quiet; then
-              git commit -m "docs: Android13 emulatör test görüntüleri [skip ci]"
-              git push origin HEAD:refs/heads/arena/efd3d5ea-craftya
-            fi
-          else
-            echo "ekran görüntüsü bulunamadı — atlanıyor"
+          mkdir -p docs/android13
+          printf 'run=%s\nsha=%s\nevent=%s\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_EVENT_NAME" > docs/android13/ci_run.txt
+          cp -f shot*.png docs/android13/ 2>/dev/null || true
+          cp -f craftya.log logcat_full.txt logcat_tail.txt activity_dump.txt android13_trace.txt pid_after.txt android13_status.txt docs/android13/ 2>/dev/null || true
+          git config user.name "craftya-ci"
+          git config user.email "ci@craftya.invalid"
+          git add -f docs/android13
+          if ! git diff --cached --quiet; then
+            git commit -m "docs: Android13 emulatör test çıktıları [skip ci]"
+            git push origin HEAD:refs/heads/arena/efd3d5ea-craftya
           fi
       - name: Upload failure logs
         if: failure()
