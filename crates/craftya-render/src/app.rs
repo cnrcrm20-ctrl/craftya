@@ -1267,8 +1267,16 @@ impl State {
 
 /// Pencereyi açar ve oyun döngüsünü çalıştırır (async — GPU kurulumu içerir).
 pub async fn run_app() -> Result<(), Box<dyn std::error::Error>> {
-    let event_loop = EventLoop::new()?;
-    run_with_event_loop(event_loop).await
+    // Android'de giriş `android_main` (extract_step ile); masaüstü burada.
+    #[cfg(target_os = "android")]
+    {
+        return Err("android'da giriş android_main üzerinden".into());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let event_loop = EventLoop::new()?;
+        return run_with_event_loop(event_loop).await;
+    }
 }
 
 /// Ortak olay döngüsü gövdesi — masaüstü `run_app` ve Android `android_main` paylaşır.
