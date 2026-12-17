@@ -23,7 +23,7 @@ Aynı dünya, aynı protokol, native performans (mobilde 60+ FPS, PC'de 700+ FPS
 | M10 Native mod sistemi | ✅ Tamamlandı (Fabric json/zip/semver + otomatik SDK adaptasyonu + dlopen ABI) |
 | M11 LOD (1024 chunk görüş) + performans | ✅ Tamamlandı (ChunkManager akış r=16 → 1089 chunk, frame bütçesi, Far→su atla; FPS ölçümü M8'de) |
 | M12 Oyuncu fiziği + arayüz + protokol 763 doğrulama | ✅ Yürüme/yerçekimi/çarpışma/zıplama, düşme hasarı + ölüm/respawn, kalpler, nişangâh, basılı tutma kırma + ilerleme, blok seçim çerçevesi, hotbar eşya ikonları, gün/gece + saat, keep-alive, paket ID'leri resmî 763 tablosuyla düzeltildi |
-| Android 13 emülatör testi (CI) | 🟡 API 33 AVD APK'ya x86_64 native lib paketlenmesini doğruluyor; gerçek açılış testinde GPU yüzeyi `Resumed` öncesi hazır olmadığından yüzey kurulumu yaşam döngüsüne bağlandı; yeşil AVD sonucu bekleniyor |
+| Android 13 emülatör testi (CI) | 🟡 API 33 AVD APK/x86_64 native lib'i ve proses açılışını doğruladı; `Resumed` sonrası GPU kurulumu eklendi. Gerçek ilk-kare testi WGSL'de desteklenmeyen `mod()` builtin'ini yakaladı; shader remainder ifadesi düzeltildi, yeşil AVD doğrulaması bekleniyor |
 
 ## M0 — Tamamlandı ✅
 

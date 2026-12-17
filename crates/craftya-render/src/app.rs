@@ -104,7 +104,8 @@ fn vs(in: VsIn) -> VsOut {
     var uv = in.uv;
     // Animasyonlu şerit (su): frames>0 ise kareyi zamana göre kaydır.
     if (u.frames > 0.5) {
-        let frame = floor(mod(u.time * 8.0, u.frames));
+        let ticks = floor(u.time * 8.0);
+        let frame = ticks - floor(ticks / u.frames) * u.frames;
         uv.y = (frame + uv.y) / u.frames;
     }
     out.clip = u.view_proj * vec4<f32>(in.position, 1.0);
