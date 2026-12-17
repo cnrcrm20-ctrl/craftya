@@ -1,29 +1,29 @@
 ACTIVITY MANAGER ACTIVITIES (dumpsys activity activities)
 Display #0 (activities from top to bottom):
-  * Task{79b9415 #9 type=standard A=10174:ai.craftya U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}
+  * Task{bd496b #9 type=standard A=10174:ai.craftya U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}
     mLastNonFullscreenBounds=Rect(432, 262 - 1488, 842)
     isSleeping=false
-    topResumedActivity=ActivityRecord{37a7956 u0 ai.craftya/android.app.NativeActivity} t9}
-    * Hist  #0: ActivityRecord{37a7956 u0 ai.craftya/android.app.NativeActivity} t9}
+    topResumedActivity=ActivityRecord{b5f9161 u0 ai.craftya/android.app.NativeActivity} t9}
+    * Hist  #0: ActivityRecord{b5f9161 u0 ai.craftya/android.app.NativeActivity} t9}
       packageName=ai.craftya processName=ai.craftya
       launchedFromUid=2000 launchedFromPackage=com.android.shell launchedFromFeature=null userId=0
-      app=ProcessRecord{5a069f2 2883:ai.craftya/u0a174}
+      app=ProcessRecord{e5d75d4 3172:ai.craftya/u0a174}
       Intent { flg=0x10000000 cmp=ai.craftya/android.app.NativeActivity }
-      rootOfTask=true task=Task{79b9415 #9 type=standard A=10174:ai.craftya}
+      rootOfTask=true task=Task{bd496b #9 type=standard A=10174:ai.craftya}
       taskAffinity=10174:ai.craftya
       mActivityComponent=ai.craftya/android.app.NativeActivity
-      baseDir=/data/app/~~-jX8bFXnAZ3fFCuOjb6A7A==/ai.craftya-n2lOsHX53pfFvy1uYFe6Lg==/base.apk
+      baseDir=/data/app/~~WTTAJXVHecWVlPh2GR3pEw==/ai.craftya-025Hf6Rwf5RVp3MkP54QMg==/base.apk
       dataDir=/data/user/0/ai.craftya
       stateNotNeeded=false componentSpecified=false mActivityType=standard
       compat={160dpi always-compat} labelRes=0x0 icon=0x7f020000 theme=0x7f030000
       mLastReportedConfigurations:
-        mGlobalConfig={1.0 310mcc260mnc [en_US] ldltr sw1080dp w1920dp h1056dp 160dpi xlrg long land finger qwerty/v/v -nav/h winConfig={ mBounds=Rect(0, 0 - 1920, 1080) mAppBounds=Rect(0, 0 - 1920, 1080) mMaxBounds=Rect(0, 0 - 1920, 1080) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mDisplayWindowingMode=fullscreen mActivityType=undefined mAlwaysOnTop=undefined mRotation=ROTATION_0} as.2 s.65 fontWeightAdjustment=0}
+        mGlobalConfig={1.0 310mcc260mnc [en_US] ldltr sw1080dp w1920dp h1056dp 160dpi xlrg long land finger qwerty/v/v -nav/h winConfig={ mBounds=Rect(0, 0 - 1920, 1080) mAppBounds=Rect(0, 0 - 1920, 1080) mMaxBounds=Rect(0, 0 - 1920, 1080) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mDisplayWindowingMode=fullscreen mActivityType=undefined mAlwaysOnTop=undefined mRotation=ROTATION_0} as.2 s.61 fontWeightAdjustment=0}
         mOverrideConfig={1.0 310mcc260mnc [en_US] ldltr sw1080dp w1920dp h1056dp 160dpi xlrg long land finger qwerty/v/v -nav/h winConfig={ mBounds=Rect(0, 0 - 1920, 1080) mAppBounds=Rect(0, 0 - 1920, 1080) mMaxBounds=Rect(0, 0 - 1920, 1080) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mDisplayWindowingMode=fullscreen mActivityType=standard mAlwaysOnTop=undefined mRotation=ROTATION_0} as.2 s.1 fontWeightAdjustment=0}
       CurrentConfiguration={1.0 310mcc260mnc [en_US] ldltr sw1080dp w1920dp h1056dp 160dpi xlrg long land finger qwerty/v/v -nav/h winConfig={ mBounds=Rect(0, 0 - 1920, 1080) mAppBounds=Rect(0, 0 - 1920, 1080) mMaxBounds=Rect(0, 0 - 1920, 1080) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mDisplayWindowingMode=fullscreen mActivityType=standard mAlwaysOnTop=undefined mRotation=ROTATION_0} as.2 s.1 fontWeightAdjustment=0}
       taskDescription: label="null" icon=null iconResource=/0 iconFilename=null primaryColor=ff222222
         backgroundColor=ff000000 statusBarColor=ff000000 navigationBarColor=ff000000
        backgroundColorFloating=ff000000
-      launchFailed=false launchCount=1 lastLaunchTime=-3s525ms
+      launchFailed=false launchCount=1 lastLaunchTime=-3s982ms
       mHaveState=false mIcicle=null
       state=RESUMED stopped=false delayedResume=false finishing=false
       keysPaused=false inHistory=true idle=true
@@ -31,7 +31,7 @@ Display #0 (activities from top to bottom):
       frozenBeforeDestroy=false forceNewConfig=false
       mActivityType=standard
       mImeInsetsFrozenUntilStartInput=false
-      windows=[Window{4e636c3 u0 ai.craftya/android.app.NativeActivity}]
+      windows=[Window{9016408 u0 ai.craftya/android.app.NativeActivity}]
       windowType=2
       mOccludesParent=true
       overrideOrientation=SCREEN_ORIENTATION_LANDSCAPE
@@ -39,7 +39,7 @@ Display #0 (activities from top to bottom):
       mVisibleRequested=true mVisible=true mClientVisible=true reportedDrawn=true reportedVisible=true
       mNumInterestingWindows=1 mNumDrawnWindows=1 allDrawn=true lastAllDrawn=true)
       startingData=null firstWindowDrawn=true mIsExiting=false
-      nowVisible=true lastVisibleTime=-2s560ms
+      nowVisible=true lastVisibleTime=-3s112ms
       resizeMode=RESIZE_MODE_RESIZEABLE_VIA_SDK_VERSION
       mLastReportedMultiWindowMode=false mLastReportedPictureInPictureMode=false
       supportsSizeChanges=SIZE_CHANGES_UNSUPPORTED_METADATA
@@ -50,17 +50,17 @@ Display #0 (activities from top to bottom):
       mCameraCompatControlState=hidden
       mCameraCompatControlEnabled=false
 
-  * Task{aa64d30 #1 type=home U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}
-    * Task{864b3df #8 type=home I=com.google.android.apps.nexuslauncher/.NexusLauncherActivity U=0 rootTaskId=1 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}
-      mLastPausedActivity: ActivityRecord{a7c02f5 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity} t8}
+  * Task{dac78d6 #1 type=home U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}
+    * Task{ddb7f1b #8 type=home I=com.google.android.apps.nexuslauncher/.NexusLauncherActivity U=0 rootTaskId=1 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}
+      mLastPausedActivity: ActivityRecord{26f7691 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity} t8}
       mLastNonFullscreenBounds=Rect(77, 172 - 243, 492)
       isSleeping=false
-      * Hist  #0: ActivityRecord{a7c02f5 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity} t8}
+      * Hist  #0: ActivityRecord{26f7691 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity} t8}
         packageName=com.google.android.apps.nexuslauncher processName=com.google.android.apps.nexuslauncher
         launchedFromUid=0 launchedFromPackage=null launchedFromFeature=null userId=0
-        app=ProcessRecord{f538b3a 1018:com.google.android.apps.nexuslauncher/u0a153}
+        app=ProcessRecord{d5810ba 1011:com.google.android.apps.nexuslauncher/u0a152}
         Intent { act=android.intent.action.MAIN cat=[android.intent.category.HOME] flg=0x10000100 cmp=com.google.android.apps.nexuslauncher/.NexusLauncherActivity (has extras) }
-        rootOfTask=true task=Task{864b3df #8 type=home I=com.google.android.apps.nexuslauncher/.NexusLauncherActivity}
+        rootOfTask=true task=Task{ddb7f1b #8 type=home I=com.google.android.apps.nexuslauncher/.NexusLauncherActivity}
         taskAffinity=null
         mActivityComponent=com.google.android.apps.nexuslauncher/.NexusLauncherActivity
         baseDir=/system_ext/priv-app/NexusLauncherRelease/NexusLauncherRelease.apk
@@ -68,14 +68,14 @@ Display #0 (activities from top to bottom):
         stateNotNeeded=true componentSpecified=false mActivityType=home
         compat={160dpi} labelRes=0x7f130065 icon=0x7f080286 theme=0x7f140014
         mLastReportedConfigurations:
-          mGlobalConfig={1.0 310mcc260mnc [en_US] ldltr sw320dp w320dp h616dp 160dpi nrml long port finger qwerty/v/v -nav/h winConfig={ mBounds=Rect(0, 0 - 320, 640) mAppBounds=Rect(0, 0 - 320, 640) mMaxBounds=Rect(0, 0 - 320, 640) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mDisplayWindowingMode=fullscreen mActivityType=undefined mAlwaysOnTop=undefined mRotation=ROTATION_0} as.2 s.56 fontWeightAdjustment=0}
+          mGlobalConfig={1.0 310mcc260mnc [en_US] ldltr sw1080dp w1920dp h1056dp 160dpi xlrg long land finger qwerty/v/v -nav/h winConfig={ mBounds=Rect(0, 0 - 1920, 1080) mAppBounds=Rect(0, 0 - 1920, 1080) mMaxBounds=Rect(0, 0 - 1920, 1080) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mDisplayWindowingMode=fullscreen mActivityType=undefined mAlwaysOnTop=undefined mRotation=ROTATION_0} as.2 s.102 fontWeightAdjustment=0}
           mOverrideConfig={1.0 310mcc260mnc [en_US] ldltr sw1080dp w1920dp h1056dp 160dpi xlrg long land finger qwerty/v/v -nav/h winConfig={ mBounds=Rect(0, 0 - 1920, 1080) mAppBounds=Rect(0, 0 - 1920, 1080) mMaxBounds=Rect(0, 0 - 1920, 1080) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mDisplayWindowingMode=fullscreen mActivityType=home mAlwaysOnTop=undefined mRotation=ROTATION_0} as.2 s.3 fontWeightAdjustment=0}
         CurrentConfiguration={1.0 310mcc260mnc [en_US] ldltr sw1080dp w1920dp h1056dp 160dpi xlrg long land finger qwerty/v/v -nav/h winConfig={ mBounds=Rect(0, 0 - 1920, 1080) mAppBounds=Rect(0, 0 - 1920, 1080) mMaxBounds=Rect(0, 0 - 1920, 1080) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mDisplayWindowingMode=fullscreen mActivityType=home mAlwaysOnTop=undefined mRotation=ROTATION_0} as.2 s.3 fontWeightAdjustment=0}
         RequestedOverrideConfiguration={0.0 ?mcc?mnc ?localeList ?layoutDir ?swdp ?wdp ?hdp ?density ?lsize ?long ?ldr ?wideColorGamut ?orien ?uimode ?night ?touch ?keyb/?/? ?nav/? winConfig={ mBounds=Rect(0, 0 - 0, 0) mAppBounds=null mMaxBounds=Rect(0, 0 - 0, 0) mDisplayRotation=undefined mWindowingMode=undefined mDisplayWindowingMode=undefined mActivityType=home mAlwaysOnTop=undefined mRotation=undefined} ?fontWeightAdjustment}
         taskDescription: label="null" icon=null iconResource=/0 iconFilename=null primaryColor=fff2f0f4
           backgroundColor=fff2f0f4 statusBarColor=0 navigationBarColor=0
          backgroundColorFloating=fff2f0f4
-        launchFailed=false launchCount=0 lastLaunchTime=-9s963ms
+        launchFailed=false launchCount=0 lastLaunchTime=-13s373ms
         mHaveState=true mIcicle=Bundle[mParcelledData.dataSize=6816]
         state=STOPPED stopped=true delayedResume=false finishing=false
         keysPaused=false inHistory=true idle=true
@@ -83,7 +83,7 @@ Display #0 (activities from top to bottom):
         frozenBeforeDestroy=false forceNewConfig=false
         mActivityType=home
         mImeInsetsFrozenUntilStartInput=true
-        windows=[Window{d1b4e0f u0 com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity}, Window{a224481 u0 com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity}]
+        windows=[Window{78ab01e u0 com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity}, Window{c3b1a35 u0 com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity}]
         windowType=2
         mOccludesParent=true
         overrideOrientation=SCREEN_ORIENTATION_UNSPECIFIED
@@ -91,8 +91,8 @@ Display #0 (activities from top to bottom):
         mVisibleRequested=false mVisible=false mClientVisible=false reportedDrawn=false reportedVisible=false
         mAppStopped=true
         mNumInterestingWindows=2 mNumDrawnWindows=2 allDrawn=true lastAllDrawn=true)
-        nowVisible=false lastVisibleTime=-7s209ms
-        connections={ConnectionRecord{d92ab1 u0 com.google.android.apps.nexuslauncher/com.android.quickstep.TouchInteractionService:@43ef958}}
+        nowVisible=false lastVisibleTime=-7s745ms
+        connections={ConnectionRecord{5b2caa4 u0 com.google.android.apps.nexuslauncher/com.android.quickstep.TouchInteractionService:@48a2537}}
         resizeMode=RESIZE_MODE_RESIZEABLE
         mLastReportedMultiWindowMode=false mLastReportedPictureInPictureMode=false
         supportsSizeChanges=SIZE_CHANGES_UNSUPPORTED_METADATA
@@ -103,33 +103,33 @@ Display #0 (activities from top to bottom):
         mCameraCompatControlState=hidden
         mCameraCompatControlEnabled=false
 
-  * Task{62ee6f7 #2 type=undefined U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=2}
+  * Task{ce0f6a2 #2 type=undefined U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=2}
     mCreatedByOrganizer=true
-    * Task{a5767cd #4 type=undefined U=0 rootTaskId=2 visible=false visibleRequested=false mode=multi-window translucent=true sz=0}
+    * Task{44b8069 #4 type=undefined U=0 rootTaskId=2 visible=false visibleRequested=false mode=multi-window translucent=true sz=0}
       mBounds=Rect(0, 640 - 320, 960)
       mCreatedByOrganizer=true
       isSleeping=false
-    * Task{661c964 #3 type=undefined U=0 rootTaskId=2 visible=false visibleRequested=false mode=multi-window translucent=true sz=0}
+    * Task{702b2f0 #3 type=undefined U=0 rootTaskId=2 visible=false visibleRequested=false mode=multi-window translucent=true sz=0}
       mCreatedByOrganizer=true
       isSleeping=false
 
   Resumed activities in task display areas (from top to bottom):
-    Resumed: ActivityRecord{37a7956 u0 ai.craftya/android.app.NativeActivity} t9}
+    Resumed: ActivityRecord{b5f9161 u0 ai.craftya/android.app.NativeActivity} t9}
 
-  ResumedActivity: ActivityRecord{37a7956 u0 ai.craftya/android.app.NativeActivity} t9}
+  ResumedActivity: ActivityRecord{b5f9161 u0 ai.craftya/android.app.NativeActivity} t9}
 
 ActivityTaskSupervisor state:
-  topDisplayFocusedRootTask=Task{79b9415 #9 type=standard A=10174:ai.craftya}
+  topDisplayFocusedRootTask=Task{bd496b #9 type=standard A=10174:ai.craftya}
   Display: mDisplayId=0 (organized)
     init=320x640 160dpi mMinSizeOfResizeableTaskDp=220 base=1920x1080 160dpi cur=1920x1080 app=1920x1080 rng=1080x1056-1920x1896
-    deferred=false mLayoutNeeded=false mTouchExcludeRegion=SkRegion((0,0,1920,1080))
+    deferred=false mLayoutNeeded=true mTouchExcludeRegion=SkRegion((0,0,1920,1080))
 
-  mLastOrientationSource=WindowedMagnification:0:31@240514786
-  deepestLastOrientationSource=ActivityRecord{37a7956 u0 ai.craftya/android.app.NativeActivity} t9}
-  overrideConfig={1.0 310mcc260mnc [en_US] ldltr sw1080dp w1920dp h1056dp 160dpi xlrg long land finger qwerty/v/v -nav/h winConfig={ mBounds=Rect(0, 0 - 1920, 1080) mAppBounds=Rect(0, 0 - 1920, 1080) mMaxBounds=Rect(0, 0 - 1920, 1080) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mDisplayWindowingMode=fullscreen mActivityType=undefined mAlwaysOnTop=undefined mRotation=ROTATION_0} as.2 s.65 fontWeightAdjustment=0}
-  mLayoutSeq=105
-  mCurrentFocus=Window{4e636c3 u0 ai.craftya/android.app.NativeActivity}
-  mFocusedApp=ActivityRecord{37a7956 u0 ai.craftya/android.app.NativeActivity} t9}
+  mLastOrientationSource=WindowedMagnification:0:31@134255768
+  deepestLastOrientationSource=ActivityRecord{b5f9161 u0 ai.craftya/android.app.NativeActivity} t9}
+  overrideConfig={1.0 310mcc260mnc [en_US] ldltr sw1080dp w1920dp h1056dp 160dpi xlrg long land finger qwerty/v/v -nav/h winConfig={ mBounds=Rect(0, 0 - 1920, 1080) mAppBounds=Rect(0, 0 - 1920, 1080) mMaxBounds=Rect(0, 0 - 1920, 1080) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mDisplayWindowingMode=fullscreen mActivityType=undefined mAlwaysOnTop=undefined mRotation=ROTATION_0} as.2 s.61 fontWeightAdjustment=0}
+  mLayoutSeq=111
+  mCurrentFocus=Window{9016408 u0 ai.craftya/android.app.NativeActivity}
+  mFocusedApp=ActivityRecord{b5f9161 u0 ai.craftya/android.app.NativeActivity} t9}
 
   mHoldScreenWindow=null
   mObscuringWindow=null
@@ -187,22 +187,22 @@ ActivityTaskSupervisor state:
   Task display areas in top down Z order:
     TaskDisplayArea DefaultTaskDisplayArea
       overrideConfig={0.0 ?mcc?mnc ?localeList ?layoutDir ?swdp ?wdp ?hdp ?density ?lsize ?long ?ldr ?wideColorGamut ?orien ?uimode ?night ?touch ?keyb/?/? ?nav/? winConfig={ mBounds=Rect(0, 0 - 0, 0) mAppBounds=null mMaxBounds=Rect(0, 0 - 0, 0) mDisplayRotation=undefined mWindowingMode=fullscreen mDisplayWindowingMode=fullscreen mActivityType=undefined mAlwaysOnTop=undefined mRotation=undefined} ?fontWeightAdjustment}
-      mPreferredTopFocusableRootTask=Task{79b9415 #9 type=standard A=10174:ai.craftya}
-      mLastFocusedRootTask=Task{79b9415 #9 type=standard A=10174:ai.craftya}
+      mPreferredTopFocusableRootTask=Task{bd496b #9 type=standard A=10174:ai.craftya}
+      mLastFocusedRootTask=Task{bd496b #9 type=standard A=10174:ai.craftya}
       Application tokens in top down Z order:
-      * Task{79b9415 #9 type=standard A=10174:ai.craftya U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}
+      * Task{bd496b #9 type=standard A=10174:ai.craftya U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}
         bounds=[0,0][1920,1080]
-        * ActivityRecord{37a7956 u0 ai.craftya/android.app.NativeActivity} t9}
-      * Task{aa64d30 #1 type=home U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}
+        * ActivityRecord{b5f9161 u0 ai.craftya/android.app.NativeActivity} t9}
+      * Task{dac78d6 #1 type=home U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}
         bounds=[0,0][1920,1080]
-        * Task{864b3df #8 type=home I=com.google.android.apps.nexuslauncher/.NexusLauncherActivity U=0 rootTaskId=1 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}
+        * Task{ddb7f1b #8 type=home I=com.google.android.apps.nexuslauncher/.NexusLauncherActivity U=0 rootTaskId=1 visible=false visibleRequested=false mode=fullscreen translucent=true sz=1}
           bounds=[0,0][1920,1080]
-          * ActivityRecord{a7c02f5 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity} t8}
-      * Task{62ee6f7 #2 type=undefined U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=2}
+          * ActivityRecord{26f7691 u0 com.google.android.apps.nexuslauncher/.NexusLauncherActivity} t8}
+      * Task{ce0f6a2 #2 type=undefined U=0 visible=false visibleRequested=false mode=fullscreen translucent=true sz=2}
         bounds=[0,0][1920,1080]
-        * Task{a5767cd #4 type=undefined U=0 rootTaskId=2 visible=false visibleRequested=false mode=multi-window translucent=true sz=0}
+        * Task{44b8069 #4 type=undefined U=0 rootTaskId=2 visible=false visibleRequested=false mode=multi-window translucent=true sz=0}
           bounds=[0,640][320,960]
-        * Task{661c964 #3 type=undefined U=0 rootTaskId=2 visible=false visibleRequested=false mode=multi-window translucent=true sz=0}
+        * Task{702b2f0 #3 type=undefined U=0 rootTaskId=2 visible=false visibleRequested=false mode=multi-window translucent=true sz=0}
           bounds=[0,0][1920,1080]
 
   no ScreenRotationAnimation 
@@ -226,17 +226,17 @@ ActivityTaskSupervisor state:
     mHdmiPlugged=false
     mLastBehavior=SHOW_TRANSIENT_BARS_BY_SWIPE
     mShowingDream=false mDreamingLockscreen=false
-    mStatusBar=Window{c85abca u0 StatusBar}
-    mExpandedPanel=Window{bcbb6c5 u0 NotificationShade}
+    mStatusBar=Window{9cf7509 u0 StatusBar}
+    mExpandedPanel=Window{3738b5b u0 NotificationShade}
     isKeyguardShowing=false
-    mFocusedWindow=Window{4e636c3 u0 ai.craftya/android.app.NativeActivity}
-    mTopFullscreenOpaqueWindowState=Window{4e636c3 u0 ai.craftya/android.app.NativeActivity}
-    mSystemBarColorApps={ActivityRecord{37a7956 u0 ai.craftya/android.app.NativeActivity} t9}}
+    mFocusedWindow=Window{9016408 u0 ai.craftya/android.app.NativeActivity}
+    mTopFullscreenOpaqueWindowState=Window{9016408 u0 ai.craftya/android.app.NativeActivity}
+    mSystemBarColorApps={ActivityRecord{b5f9161 u0 ai.craftya/android.app.NativeActivity} t9}}
     mLastStatusBarAppearanceRegions=
       AppearanceRegion{ bounds=[0,0][1920,1080]}
     mLastLetterboxDetails=
     mStatusBarBackgroundWindows=
-      Window{4e636c3 u0 ai.craftya/android.app.NativeActivity}
+      Window{9016408 u0 ai.craftya/android.app.NativeActivity}
     mTopIsFullscreen=true
     mForceShowNavigationBarEnabled=false mAllowLockscreenWhenOn=false
     mRemoteInsetsControllerControlsSystemBars=false
@@ -250,7 +250,7 @@ ActivityTaskSupervisor state:
       mSwipeStartThreshold=Rect(24, 24 - 24, 24)
       mSwipeDistanceThreshold=24
     Looper state:
-      Looper (android.ui, tid 21) {6d1ea5b}
+      Looper (android.ui, tid 21) {6593794}
         (Total messages: 0, polling=true, quitting=false)
 
   DisplayRotation
@@ -272,7 +272,7 @@ ActivityTaskSupervisor state:
         mLastFilteredX=0.0
         mLastFilteredY=9.776321
         mLastFilteredZ=0.812345
-        mLastFilteredTimestampNanos=42229909907 (46.24924ms ago)
+        mLastFilteredTimestampNanos=47490298985 (29.881418ms ago)
         mTiltHistory={last: 5.0}
         mFlat=false
         mSwinging=false
@@ -288,7 +288,7 @@ ActivityTaskSupervisor state:
     mFixedToUserRotation=false
 
   InputConsumers:
-    name=recents_animation_input_consumer pid=1018 user=UserHandle{0}
+    name=recents_animation_input_consumer pid=1011 user=UserHandle{0}
 
   WindowInsetsStateController
     InsetsState
@@ -304,28 +304,28 @@ ActivityTaskSupervisor state:
         InsetsSource type=ITYPE_TOP_TAPPABLE_ELEMENT frame=[0,0][1920,24] visible=true insetsRoundedCornerFrame=false
         InsetsSource type=ITYPE_IME frame=[0,0][0,0] visible=false insetsRoundedCornerFrame=false
     Control map:
-      ITYPE_IME -> Window{4e636c3 u0 ai.craftya/android.app.NativeActivity}
-      ITYPE_STATUS_BAR -> Window{4e636c3 u0 ai.craftya/android.app.NativeActivity}
+      ITYPE_IME -> Window{9016408 u0 ai.craftya/android.app.NativeActivity}
+      ITYPE_STATUS_BAR -> Window{9016408 u0 ai.craftya/android.app.NativeActivity}
     InsetsSourceProviders:
       ImeInsetsSourceProvider
         mSource=InsetsSource type=ITYPE_IME frame=[0,0][0,0] visible=false insetsRoundedCornerFrame=false
         mSourceFrame=Rect(0, 640 - 320, 640)
-        mControl=InsetsSourceControl type=ITYPE_IME mLeash=Surface(name=Surface(name=54cfa0a InputMethod)/@0x4f248f1 - animation-leash of insets_animation)/@0xa2ab2f8 mInitiallyVisible=false mSurfacePosition=Point(0, 24) mInsetsHint=Insets{left=0, top=0, right=0, bottom=0} mSkipAnimationOnce=false
+        mControl=InsetsSourceControl type=ITYPE_IME mLeash=Surface(name=Surface(name=400bce8 InputMethod)/@0x66a1cdf - animation-leash of insets_animation)/@0x8a27539 mInitiallyVisible=false mSurfacePosition=Point(0, 24) mInsetsHint=Insets{left=0, top=0, right=0, bottom=0} mSkipAnimationOnce=false
         mIsLeashReadyForDispatching=true
-        mWindowContainer=Window{54cfa0a u0 InputMethod}
-        mAdapter=ControlAdapter mCapturedLeash=Surface(name=Surface(name=54cfa0a InputMethod)/@0x4f248f1 - animation-leash of insets_animation)/@0xa2ab2f8
-        mControlTarget=Window{4e636c3 u0 ai.craftya/android.app.NativeActivity}
+        mWindowContainer=Window{400bce8 u0 InputMethod}
+        mAdapter=ControlAdapter mCapturedLeash=Surface(name=Surface(name=400bce8 InputMethod)/@0x66a1cdf - animation-leash of insets_animation)/@0x8a27539
+        mControlTarget=Window{9016408 u0 ai.craftya/android.app.NativeActivity}
         mImeShowing=false
       WindowContainerInsetsSourceProvider
         mSource=InsetsSource type=ITYPE_TOP_TAPPABLE_ELEMENT frame=[0,0][1920,24] visible=true insetsRoundedCornerFrame=false
         mSourceFrame=Rect(0, 0 - 1920, 24)
         mIsLeashReadyForDispatching=true
-        mWindowContainer=Window{c85abca u0 StatusBar}
+        mWindowContainer=Window{9cf7509 u0 StatusBar}
       WindowContainerInsetsSourceProvider
         mSource=InsetsSource type=ITYPE_TOP_MANDATORY_GESTURES frame=[0,0][1920,24] visible=true insetsRoundedCornerFrame=false
         mSourceFrame=Rect(0, 0 - 1920, 24)
         mIsLeashReadyForDispatching=true
-        mWindowContainer=Window{c85abca u0 StatusBar}
+        mWindowContainer=Window{9cf7509 u0 StatusBar}
       WindowContainerInsetsSourceProvider
         mSource=InsetsSource type=ITYPE_RIGHT_GESTURES frame=[0,0][0,0] visible=true insetsRoundedCornerFrame=false
         mSourceFrame=Rect(0, 0 - 0, 0)
@@ -337,11 +337,11 @@ ActivityTaskSupervisor state:
       WindowContainerInsetsSourceProvider
         mSource=InsetsSource type=ITYPE_STATUS_BAR frame=[0,0][1920,24] visible=false insetsRoundedCornerFrame=false
         mSourceFrame=Rect(0, 0 - 1920, 24)
-        mControl=InsetsSourceControl type=ITYPE_STATUS_BAR mLeash=Surface(name=Surface(name=c85abca StatusBar)/@0xe3aba96 - animation-leash of insets_animation)/@0xa85f3d1 mInitiallyVisible=true mSurfacePosition=Point(0, 0) mInsetsHint=Insets{left=0, top=24, right=0, bottom=0} mSkipAnimationOnce=false
+        mControl=InsetsSourceControl type=ITYPE_STATUS_BAR mLeash=Surface(name=Surface(name=9cf7509 StatusBar)/@0xec759d2 - animation-leash of insets_animation)/@0xff9777e mInitiallyVisible=true mSurfacePosition=Point(0, 0) mInsetsHint=Insets{left=0, top=24, right=0, bottom=0} mSkipAnimationOnce=false
         mIsLeashReadyForDispatching=true
-        mWindowContainer=Window{c85abca u0 StatusBar}
-        mAdapter=ControlAdapter mCapturedLeash=Surface(name=Surface(name=c85abca StatusBar)/@0xe3aba96 - animation-leash of insets_animation)/@0xa85f3d1
-        mControlTarget=Window{4e636c3 u0 ai.craftya/android.app.NativeActivity}
+        mWindowContainer=Window{9cf7509 u0 StatusBar}
+        mAdapter=ControlAdapter mCapturedLeash=Surface(name=Surface(name=9cf7509 StatusBar)/@0xec759d2 - animation-leash of insets_animation)/@0xff9777e
+        mControlTarget=Window{9016408 u0 ai.craftya/android.app.NativeActivity}
 
   KeyguardController:
     mKeyguardShowing=false
@@ -363,12 +363,12 @@ ActivityTaskSupervisor state:
   mNoHistoryActivities=[]
 
   TaskOrganizerController:
-      android.window.ITaskOrganizer$Stub$Proxy@ff8ae36 uid=10157:
-        (fullscreen) Task{aa64d30 #1 type=home}
-        (fullscreen) Task{62ee6f7 #2 type=undefined}
-        (multi-window) Task{661c964 #3 type=undefined}
-        (multi-window) Task{a5767cd #4 type=undefined}
-        (fullscreen) Task{79b9415 #9 type=standard A=10174:ai.craftya}
+      android.window.ITaskOrganizer$Stub$Proxy@91474df uid=10157:
+        (fullscreen) Task{dac78d6 #1 type=home}
+        (fullscreen) Task{ce0f6a2 #2 type=undefined}
+        (multi-window) Task{702b2f0 #3 type=undefined}
+        (multi-window) Task{44b8069 #4 type=undefined}
+        (fullscreen) Task{bd496b #9 type=standard A=10174:ai.craftya}
 
-  VisibleActivityProcess:[ ProcessRecord{5a069f2 2883:ai.craftya/u0a174}]
+  VisibleActivityProcess:[ ProcessRecord{e5d75d4 3172:ai.craftya/u0a174}]
   NumNonAppVisibleWindowUidMap:[ 10157:1]
