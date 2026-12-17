@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Açılış teması: native thread hazır olana dek logo + koyu zemin gösterir
+     (siyah ekran yerine anında görsel geri bildirim). -->
+<resources>
+    <style name="LaunchTheme" parent="@android:style/Theme.NoTitleBar.Fullscreen">
+        <item name="android:windowBackground">@drawable/launch_bg</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>

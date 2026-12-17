@@ -29,6 +29,29 @@ use crate::texture_map::{build_atlas, load_strip, Atlas, StripTexture};
 /// Hotbar'daki öğeler (blok state id'leri) — 1-9 tuşları.
 const HOTBAR_ITEMS: [u16; 9] = [1, 4, 9998, 14, 15, 9997, 9996, 9994, 9995];
 
+/// Açılış zaman damgası (Android log dosyası için).
+#[cfg(target_os = "android")]
+static LOG_T0: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+
+/// stderr + (Android'de) harici dosya logu. Açılış aşamalarını izler.
+pub(crate) fn platform_log(msg: &str) {
+    eprintln!("craftya: {msg}");
+    #[cfg(target_os = "android")]
+    {
+        if let Some(path) = crate::android_assets::LOG_PATH.get() {
+            let t0 = LOG_T0.get_or_init(Instant::now);
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+            {
+                let _ = writeln!(f, "[{:7.3}s] {msg}", t0.elapsed().as_secs_f32());
+            }
+        }
+    }
+}
+
 /// Yükleme yarıçapı (chunk): (2·16+1)² = 1089 → 1024+ chunk görüş hedefi (M11).
 const CHUNK_RADIUS: i32 = 16;
 /// Kare başına akış bütçesi (yeni chunk üretimi).
@@ -197,6 +220,10 @@ struct State {
     hud: Hud,
     /// Son FPS değeri (HUD metni için).
     fps_value: u32,
+    /// İlk kare loglandı mı (tek seferlik).
+    logged_first_frame: bool,
+    /// Ardışık render hatası sayacı (log throttling + kurtarma).
+    render_errors: u32,
 }
 
 /// Tuş seti (std HashSet yerine yer tutucu — sadece contains/insert/remove).
@@ -280,6 +307,7 @@ impl State {
             })
             .await
             .ok_or_else(|| "GPU adapter bulunamadı".to_string())?;
+        platform_log(&format!("gpu adapter: {}", adapter.get_info().name));
         let (device, queue) = adapter
             .request_device(
                 &wgpu::DeviceDescriptor {
@@ -291,6 +319,7 @@ impl State {
             )
             .await
             .map_err(|e| format!("device: {e}"))?;
+        platform_log("gpu device hazır");
 
         let caps = surface.get_capabilities(&adapter);
         let format = caps
@@ -567,6 +596,7 @@ impl State {
 
         // HUD — device/queue State'e taşınmadan önce
         let hud = Hud::new(&device, &queue, format, assets)?;
+        platform_log("hud hazır — state kuruluyor");
 
         Ok(State {
             window,
@@ -600,7 +630,23 @@ impl State {
             touch: TouchState::default(),
             hud,
             fps_value: 0,
+            logged_first_frame: false,
+            render_errors: 0,
         })
+    }
+
+    /// Render hatası: logla + yüzeyi yeniden yapılandırarak kurtarmayı dene.
+    fn on_render_error(&mut self, e: &str) {
+        self.render_errors += 1;
+        if self.render_errors <= 3 || self.render_errors % 240 == 0 {
+            platform_log(&format!("render hatası (#{}): {e}", self.render_errors));
+        }
+        if self.render_errors <= 3 {
+            let isz = self.window.inner_size();
+            if isz.width > 0 && isz.height > 0 {
+                self.resize(isz.width, isz.height);
+            }
+        }
     }
 
     /// Dokunmatik olay → mantıksal koordinat + bölge eşlemesi (M8b).
@@ -1074,6 +1120,15 @@ impl State {
     }
 
     fn render(&mut self) -> Result<(), String> {
+        // Pencere boyutu surface ile eşleşmiyorsa yeniden yapılandır
+        // (Android'de başlangıç boyutu 0 olabilir — siyah ekran kurtarması)
+        let isz = self.window.inner_size();
+        if isz.width > 0
+            && isz.height > 0
+            && (isz.width != self.config.width || isz.height != self.config.height)
+        {
+            self.resize(isz.width, isz.height);
+        }
         let frame = self
             .surface
             .get_current_texture()
@@ -1196,6 +1251,10 @@ impl State {
         }
         self.queue.submit(Some(encoder.finish()));
         frame.present();
+        if !self.logged_first_frame {
+            self.logged_first_frame = true;
+            platform_log("ilk kare çizildi ✓");
+        }
         Ok(())
     }
 
@@ -1222,18 +1281,50 @@ async fn run_with_event_loop(event_loop: EventLoop<()>) -> Result<(), Box<dyn st
     );
 
     let assets_root = resolve_assets_root();
-    let assets = AssetIndex::load(&assets_root)?;
-    let atlas = build_atlas(&assets)?;
+    platform_log(&format!("olay döngüsü — asset kökü: {assets_root}"));
+    let assets = match AssetIndex::load(&assets_root) {
+        Ok(a) => {
+            platform_log(&format!("asset index: {} dosya", a.len()));
+            a
+        }
+        Err(e) => {
+            platform_log(&format!("asset index hatası: {e}"));
+            return Err(e.into());
+        }
+    };
     let strip: StripTexture = load_strip(&assets, "block/water_still.png")?;
-    println!(
-        "Craftya hazır | assets: {} | su kareleri: {} | yarıçap {} chunk (akışlı)",
-        assets_root, strip.frames, CHUNK_RADIUS
-    );
+    platform_log(&format!("su şeridi: {} kare", strip.frames));
+    platform_log(&format!(
+        "Craftya hazır | assets: {assets_root} | yarıçap {} chunk (akışlı)",
+        CHUNK_RADIUS
+    ));
 
-    let mut state = pollster::block_on(State::new(window.clone(), atlas, &strip, &assets))?;
+    // GPU init: başarısızsa atlas'ı yeniden kurup bir kez daha dene
+    let mut state_opt: Option<State> = None;
+    for attempt in 1..=2u32 {
+        let atlas = build_atlas(&assets)?;
+        match pollster::block_on(State::new(window.clone(), atlas, &strip, &assets)) {
+            Ok(s) => {
+                state_opt = Some(s);
+                break;
+            }
+            Err(e) => {
+                platform_log(&format!("gpu init #{attempt} hatası: {e}"));
+                std::thread::sleep(std::time::Duration::from_millis(700));
+            }
+        }
+    }
+    let Some(mut state) = state_opt else {
+        platform_log("gpu init tamamen başarısız (2 deneme)");
+        return Err("gpu başlatılamadı (2 deneme)".into());
+    };
     state.water_frame_count = strip.frames;
+    platform_log("state hazır — olay döngüsü çalışıyor");
 
     event_loop.run(move |event, elwt| {
+        #[cfg(target_os = "android")]
+        elwt.set_control_flow(ControlFlow::Poll);
+        #[cfg(not(target_os = "android"))]
         elwt.set_control_flow(ControlFlow::Wait);
         match event {
             Event::WindowEvent { window_id, event } => {
@@ -1288,7 +1379,7 @@ async fn run_with_event_loop(event_loop: EventLoop<()>) -> Result<(), Box<dyn st
                     WindowEvent::RedrawRequested => {
                         state.update();
                         if let Err(e) = state.render() {
-                            eprintln!("render hatası: {e}");
+                            state.on_render_error(&e);
                         }
                     }
                     _ => {}
@@ -1311,14 +1402,17 @@ async fn run_with_event_loop(event_loop: EventLoop<()>) -> Result<(), Box<dyn st
 #[cfg(target_os = "android")]
 #[no_mangle]
 fn android_main(app: android_activity::AndroidApp) {
+    crate::android_assets::init_log(&app);
+    platform_log("android_main başladı");
     // APK'daki 34 MB oyun asset'ini ilk açılışta çıkar (M8)
     crate::android_assets::ensure_extracted(&app);
+    platform_log("event loop kuruluyor…");
     use winit::platform::android::EventLoopBuilderExtAndroid;
     let event_loop = winit::event_loop::EventLoopBuilder::new()
         .with_android_app(app)
         .build()
         .expect("event loop kurulamadı");
     if let Err(e) = pollster::block_on(run_with_event_loop(event_loop)) {
-        eprintln!("craftya android hatası: {e}");
+        platform_log(&format!("olay döngüsü hatası: {e}"));
     }
 }
