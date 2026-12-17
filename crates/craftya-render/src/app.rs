@@ -495,7 +495,7 @@ fn contains(rect: Rect, x: f32, y: f32) -> bool {
 }
 
 fn draw_rounded_rect(rects: &mut Vec<Rect>, rect: Rect, radius: f32, rgba: [f32; 4]) {
-    let steps = 16usize;
+    let steps = 64usize;
     let radius = radius.min(rect.h * 0.5).min(rect.w * 0.5);
     for band in 0..steps {
         let t = ((band as f32 + 0.5) / steps as f32) * 2.0 - 1.0;
@@ -556,18 +556,13 @@ fn draw_menu_button(
             rgba: [mix(top[0], bottom[0]), mix(top[1], bottom[1]), mix(top[2], bottom[2]), 0.96],
         });
     }
-    draw_rounded_rect(
-        rects,
-        Rect {
-            x: rect.x + 8.0,
-            y: rect.y + 2.0,
-            w: (rect.w - 16.0).max(1.0),
-            h: 1.0,
-            rgba: [1.0; 4],
-        },
-        1.0,
-        [0.88, 0.93, 1.0, 0.24],
-    );
+    rects.push(Rect {
+        x: rect.x + 12.0,
+        y: rect.y + 2.0,
+        w: (rect.w - 24.0).max(1.0),
+        h: 1.0,
+        rgba: [0.88, 0.93, 1.0, 0.24],
+    });
     let size = (rect.h * 0.31)
         .clamp(15.0, 22.0)
         .min(((rect.w - 20.0).max(1.0)) / label.chars().count().max(1) as f32)
@@ -1123,9 +1118,9 @@ impl State {
             y: 0.0,
             w,
             h,
-            rgba: [0.018, 0.024, 0.043, 1.0],
+            rgba: [0.006, 0.008, 0.015, 1.0],
         });
-        let bands = 24usize;
+        let bands = 64usize;
         for i in 0..bands {
             let t = i as f32 / bands as f32;
             let band_w = w * 0.70 / bands as f32 + 1.0;
@@ -1134,7 +1129,7 @@ impl State {
                 y: 0.0,
                 w: band_w,
                 h,
-                rgba: [0.07, 0.12, 0.25, 0.12 * (1.0 - t)],
+                rgba: [0.05, 0.09, 0.18, 0.10 * (1.0 - t)],
             });
         }
         // Glass surface: subtle edge, shadow, and translucent interior.
@@ -1167,7 +1162,7 @@ impl State {
                 rgba: [1.0; 4],
             },
             23.0,
-            [0.055, 0.068, 0.105, 0.88],
+            [0.012, 0.016, 0.030, 0.96],
         );
         rects.push(Rect {
             x: panel.x + 18.0,
@@ -2247,9 +2242,9 @@ impl State {
                         resolve_target: None,
                         ops: wgpu::Operations {
                             load: wgpu::LoadOp::Clear(wgpu::Color {
-                                r: 0.018,
-                                g: 0.024,
-                                b: 0.043,
+                                r: 0.006,
+                                g: 0.008,
+                                b: 0.015,
                                 a: 1.0,
                             }),
                             store: wgpu::StoreOp::Store,
