@@ -157,15 +157,27 @@ jobs:
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
             adb shell am start -W -n ai.craftya/android.app.NativeActivity
             # am start tek başına yeterli değil: uygulama prosesi gerçekten yaşamalı.
+            app_pid=''
             for i in $(seq 1 30); do
-              if adb shell pidof ai.craftya >/dev/null 2>&1; then break; fi
+              app_pid="$(adb shell pidof ai.craftya | tr -d '\r')"
+              if [ -n "$app_pid" ]; then break; fi
               sleep 1
             done
-            adb shell pidof ai.craftya
+            if [ -z "$app_pid" ]; then
+              adb logcat -d > logcat_full.txt
+              tail -100 logcat_full.txt
+              echo 'Craftya process did not stay alive'; exit 1
+            fi
+            echo "Craftya PID: $app_pid"
             sleep 40
             adb shell dumpsys activity activities | grep -F 'ai.craftya/android.app.NativeActivity'
             adb logcat -d > logcat_full.txt
-            grep -F 'ilk kare çizildi' logcat_full.txt
+            adb shell cat /sdcard/Android/data/ai.craftya/files/craftya.log > craftya.log || true
+            if [ ! -s craftya.log ]; then
+              adb shell run-as ai.craftya cat files/craftya.log > craftya.log || true
+            fi
+            cat craftya.log
+            grep -F 'ilk kare çizildi' craftya.log
             if grep -F 'FATAL EXCEPTION' logcat_full.txt; then
               echo 'NativeActivity crashed — see logcat_full.txt'; exit 1
             fi
@@ -203,17 +215,17 @@ jobs:
             shot4_jump.png
             logcat_tail.txt
             logcat_full.txt
+            craftya.log
           if-no-files-found: ignore
           retention-days: 7
       - name: Ekran görüntülerini repoya kaydet
         if: always() && github.event_name == 'push'
         shell: bash
         run: |
-          if ls shot*.png >/dev/null 2>&1; then
+          if ls shot*.png craftya.log logcat_full.txt >/dev/null 2>&1; then
             mkdir -p docs/android13
             cp -f shot*.png docs/android13/ 2>/dev/null || true
-            cp -f logcat_tail.txt docs/android13/ 2>/dev/null || true
-            cp -f logcat_full.txt docs/android13/ 2>/dev/null || true
+            cp -f craftya.log logcat_full.txt logcat_tail.txt docs/android13/ 2>/dev/null || true
             git config user.name "craftya-ci"
             git config user.email "ci@craftya.invalid"
             git add -f docs/android13
