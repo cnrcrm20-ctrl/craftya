@@ -1985,6 +1985,9 @@ fn run_loop(
     mut extract_step: Option<Box<dyn FnMut(usize) -> bool>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut state = pre_state;
+    // Android'de Surface ancak NativeActivity `Resumed` olduktan sonra hazırdır.
+    // GPU/surface kurulumunu önce denemek wgpu'de "underlying handle unavailable" verir.
+    let mut resumed = !cfg!(target_os = "android");
     let mut phase = if state.is_some() {
         BootPhase::Ready
     } else if extract_step.is_some() {
@@ -2005,6 +2008,20 @@ fn run_loop(
         #[cfg(not(target_os = "android"))]
         elwt.set_control_flow(ControlFlow::Wait);
         match event {
+            Event::Resumed => {
+                #[cfg(target_os = "android")]
+                {
+                    resumed = true;
+                    platform_log("NativeActivity resumed — surface kullanılabilir");
+                }
+            }
+            Event::Suspended => {
+                #[cfg(target_os = "android")]
+                {
+                    resumed = false;
+                    platform_log("NativeActivity suspended");
+                }
+            }
             Event::WindowEvent { window_id, event } => {
                 if window_id != window.id() {
                     return;
@@ -2138,7 +2155,7 @@ fn run_loop(
                             }
                         }
                         BootPhase::Gpu => {
-                            if Instant::now() >= gpu_next_retry {
+                            if resumed && Instant::now() >= gpu_next_retry {
                                 let Some(assets) = assets_slot.as_ref() else {
                                     return;
                                 };
