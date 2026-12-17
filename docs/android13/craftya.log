@@ -1,29 +1,38 @@
 === craftya acilis logu ===
-[ÖNCEKİ ÇALIŞMA TAMAMLANMADI (crash/ANR)]
-=== craftya acilis logu ===
 [  0.000s] android_main başladı
-[  0.131s] asset çıkarma: 4745 dosya, 229 dizin (hata: 0)
-[  0.131s] event loop kuruluyor…
-[  0.131s] olay döngüsü — hazırlık içinde çalışacak (ANR yok)
-[  0.212s] asset çıkarma %1 (800 / 4745)
-[  0.291s] asset çıkarma %2 (1200 / 4745)
-[  0.359s] asset çıkarma %3 (1600 / 4745)
-[  0.405s] asset çıkarma %4 (2000 / 4745)
-[  0.541s] asset çıkarma %5 (2400 / 4745)
-[  0.688s] asset çıkarma %6 (3200 / 4745)
-[  0.744s] asset çıkarma %7 (3600 / 4745)
-[  0.783s] asset çıkarma %8 (4000 / 4745)
-[  0.835s] asset çıkarma %9 (4400 / 4745)
-[  0.869s] asset çıkarma %10 (4745 / 4745)
-[  0.869s] 4745 asset çıkarıldı → /data/user/0/ai.craftya/files/assets
-[  0.869s] çıkarma tamam — asset index
-[  1.004s] asset index: 4745 dosya
-[  1.005s] su şeridi: 32 kare
-[  1.080s] gpu init #1: surface: the underlying handle is not available
-[  1.897s] gpu init #2: surface: the underlying handle is not available
-[  1.899s] önyükleme hatası: gpu başlatılamadı: surface: the underlying handle is not available
-[  1.899s] önyükleme hatası: gpu başlatılamadı: surface: the underlying handle is not available
-[  1.918s] android_main başladı
-[  1.918s] asset'ler hazır (önceden çıkarılmış)
-[  1.918s] event loop kuruluyor…
-[  1.919s] önyükleme hatası: event loop: EventLoop can't be recreated
+[  0.122s] asset çıkarma: 4745 dosya, 229 dizin (hata: 0)
+[  0.122s] event loop kuruluyor…
+[  0.122s] olay döngüsü — hazırlık içinde çalışacak (ANR yok)
+[  0.192s] asset çıkarma %1 (800 / 4745)
+[  0.234s] asset çıkarma %2 (1200 / 4745)
+[  0.277s] asset çıkarma %3 (1600 / 4745)
+[  0.313s] asset çıkarma %4 (2000 / 4745)
+[  0.315s] NativeActivity resumed — surface kullanılabilir
+[  0.384s] asset çıkarma %5 (2400 / 4745)
+[  0.486s] asset çıkarma %6 (3200 / 4745)
+[  0.533s] asset çıkarma %7 (3600 / 4745)
+[  0.550s] asset çıkarma %8 (4000 / 4745)
+[  0.576s] asset çıkarma %9 (4400 / 4745)
+[  0.593s] asset çıkarma %10 (4745 / 4745)
+[  0.593s] 4745 asset çıkarıldı → /data/user/0/ai.craftya/files/assets
+[  0.593s] çıkarma tamam — asset index
+[  0.675s] asset index: 4745 dosya
+[  0.679s] su şeridi: 32 kare
+[  0.767s] gpu adapter: SwiftShader Device (Subzero)
+[  0.798s] gpu device hazır
+[  0.883s] PANIC: wgpu error: Validation Error
+
+Caused by:
+    In Device::create_shader_module
+      note: label = `shader`
+    
+Shader 'shader' parsing error: no definition in scope for identifier: 'mod'
+   ┌─ wgsl:30:27
+   │
+30 │         let frame = floor(mod(u.time * 8.0, u.frames));
+   │                           ^^^ unknown identifier
+
+
+    no definition in scope for identifier: 'mod'
+
+ @ /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/wgpu-0.19.4/src/backend/wgpu_core.rs:3006

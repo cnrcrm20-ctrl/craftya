@@ -1,6 +1,6 @@
-2026-12-17T15:02:36Z waiting for Android 13 boot
-2026-12-17T15:02:37Z installing x86_64 APK
-2026-12-17T15:02:40Z launching NativeActivity
-2026-12-17T15:02:50Z Craftya process alive: 2948
-2026-12-17T15:04:52Z first rendered frame was not logged
-2026-12-17T15:04:52Z FAILED at bash line 62, exit=1
+2026-12-17T15:10:38Z waiting for Android 13 boot
+2026-12-17T15:10:39Z installing x86_64 APK
+2026-12-17T15:10:45Z launching NativeActivity
+2026-12-17T15:10:47Z Craftya process alive: 3012
+2026-12-17T15:12:49Z first rendered frame was not logged
+2026-12-17T15:12:49Z FAILED at bash line 62, exit=1
