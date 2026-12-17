@@ -170,7 +170,11 @@ jobs:
             fi
             echo "Craftya PID: $app_pid"
             sleep 40
-            adb shell dumpsys activity activities | grep -F 'ai.craftya/android.app.NativeActivity'
+            adb shell dumpsys activity activities > activity_dump.txt
+            if ! grep -F 'ai.craftya/android.app.NativeActivity' activity_dump.txt; then
+              echo 'NativeActivity not listed as resumed; activity dump follows:'
+              cat activity_dump.txt
+            fi
             adb logcat -d > logcat_full.txt
             adb shell cat /sdcard/Android/data/ai.craftya/files/craftya.log > craftya.log || true
             if [ ! -s craftya.log ]; then
@@ -216,6 +220,7 @@ jobs:
             logcat_tail.txt
             logcat_full.txt
             craftya.log
+            activity_dump.txt
           if-no-files-found: ignore
           retention-days: 7
       - name: Ekran görüntülerini repoya kaydet
@@ -225,7 +230,7 @@ jobs:
           if ls shot*.png craftya.log logcat_full.txt >/dev/null 2>&1; then
             mkdir -p docs/android13
             cp -f shot*.png docs/android13/ 2>/dev/null || true
-            cp -f craftya.log logcat_full.txt logcat_tail.txt docs/android13/ 2>/dev/null || true
+            cp -f craftya.log logcat_full.txt logcat_tail.txt activity_dump.txt docs/android13/ 2>/dev/null || true
             git config user.name "craftya-ci"
             git config user.email "ci@craftya.invalid"
             git add -f docs/android13
