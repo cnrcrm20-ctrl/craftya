@@ -22,6 +22,8 @@ android {
         main {
             // cargo ndk çıktısı: jniLibs/arm64-v8a/libcraftya_render.so
             jniLibs.srcDirs = ["src/main/jniLibs"]
+            // Oyun asset'leri (34 MB) — APK assets/ altına paketlenir
+            assets.srcDirs = ["../../assets"]
         }
     }
 

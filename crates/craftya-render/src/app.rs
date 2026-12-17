@@ -81,6 +81,13 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
 "#;
 
 fn resolve_assets_root() -> String {
+    // Android: APK'dan çıkarılan gerçek asset kökü (ilk açılışta)
+    #[cfg(target_os = "android")]
+    {
+        if let Some(p) = crate::android_assets::ASSETS_ROOT.get() {
+            return p.to_string_lossy().into_owned();
+        }
+    }
     for cand in [
         "assets",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets"),
@@ -1304,6 +1311,8 @@ async fn run_with_event_loop(event_loop: EventLoop<()>) -> Result<(), Box<dyn st
 #[cfg(target_os = "android")]
 #[no_mangle]
 fn android_main(app: android_activity::AndroidApp) {
+    // APK'daki 34 MB oyun asset'ini ilk açılışta çıkar (M8)
+    crate::android_assets::ensure_extracted(&app);
     use winit::platform::android::EventLoopBuilderExtAndroid;
     let event_loop = winit::event_loop::EventLoopBuilder::new()
         .with_android_app(app)

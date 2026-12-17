@@ -17,6 +17,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - name: Asset manifest güncel mi
+        shell: bash
+        run: |
+          set -o pipefail
+          diff <(find assets -type f | sed 's|^assets/||' | sort) assets_manifest.txt
       - name: Test workspace
         shell: bash
         run: |
