@@ -10,20 +10,31 @@ use std::io;
 use crate::frame::{ByteReader, ByteWriter};
 
 // ── Serverbound (istemci → sunucu) ──────────────────────────────────────────
+// Kimlikler protokol 763 (1.20/1.20.1) resmî paket tablosuyla doğrulandı.
 pub const SB_CONFIRM_TELEPORT: i32 = 0x00;
-pub const SB_PLAYER_POSITION: i32 = 0x1a;
-pub const SB_PLAYER_POSITION_ROTATION: i32 = 0x1b;
-pub const SB_PLAYER_ROTATION: i32 = 0x1c;
-pub const SB_PLAYER_ON_GROUND: i32 = 0x1d;
-pub const SB_PLAYER_ACTION: i32 = 0x24;
+pub const SB_KEEP_ALIVE: i32 = 0x12;
+pub const SB_PLAYER_POSITION: i32 = 0x14;
+pub const SB_PLAYER_POSITION_ROTATION: i32 = 0x15;
+pub const SB_PLAYER_ROTATION: i32 = 0x16;
+pub const SB_PLAYER_ON_GROUND: i32 = 0x17;
+pub const SB_PLAYER_ACTION: i32 = 0x1d;
+pub const SB_HELD_ITEM: i32 = 0x28;
+pub const SB_SWING_ARM: i32 = 0x2f;
+pub const SB_USE_ITEM_ON: i32 = 0x31;
+pub const SB_USE_ITEM: i32 = 0x32;
 
 // ── Clientbound (sunucu → istemci) ──────────────────────────────────────────
 pub const CB_ADD_ENTITY: i32 = 0x01;
-pub const CB_UPDATE_ENTITY_POSITION: i32 = 0x2a;
-pub const CB_UPDATE_ENTITY_POSITION_ROTATION: i32 = 0x2b;
+pub const CB_BLOCK_BREAK_ANIMATION: i32 = 0x07;
+pub const CB_KEEP_ALIVE: i32 = 0x23;
+pub const CB_CHUNK_DATA: i32 = 0x24;
+pub const CB_UPDATE_ENTITY_POSITION: i32 = 0x2b;
+pub const CB_UPDATE_ENTITY_POSITION_ROTATION: i32 = 0x2c;
 pub const CB_REMOVE_ENTITIES: i32 = 0x3e;
 pub const CB_SYNCHRONIZE_PLAYER_POSITION: i32 = 0x3c;
-pub const CB_TELEPORT_ENTITY: i32 = 0x70;
+pub const CB_TELEPORT_ENTITY: i32 = 0x68;
+pub const CB_UPDATE_HEALTH: i32 = 0x57;
+pub const CB_UPDATE_TIME: i32 = 0x5e;
 
 // Player Action durumları
 pub const DIG_START: i32 = 0;
@@ -69,7 +80,7 @@ pub fn parse_add_entity(body: &[u8]) -> io::Result<AddEntity> {
     Ok(AddEntity { id, uuid, type_id, x, y, z, pitch, yaw, head_yaw, data, vx, vy, vz })
 }
 
-/// Update Entity Position (0x2a) — delta kısa integer, 1/4096 blok.
+/// Update Entity Position (0x2b) — delta kısa integer, 1/4096 blok.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntityMove {
     pub id: i32,
@@ -100,7 +111,7 @@ pub fn parse_entity_move(body: &[u8]) -> io::Result<EntityMove> {
     Ok(EntityMove { id, dx, dy, dz, on_ground })
 }
 
-/// Update Entity Position and Rotation (0x2b).
+/// Update Entity Position and Rotation (0x2c).
 #[derive(Clone, Debug, PartialEq)]
 pub struct EntityMoveRotation {
     pub id: i32,
@@ -134,7 +145,7 @@ pub fn parse_entity_move_rotation(body: &[u8]) -> io::Result<EntityMoveRotation>
     Ok(EntityMoveRotation { id, dx, dy, dz, yaw, pitch, on_ground })
 }
 
-/// Teleport Entity (0x70).
+/// Teleport Entity (0x68).
 #[derive(Clone, Debug, PartialEq)]
 pub struct TeleportEntity {
     pub id: i32,
@@ -212,7 +223,20 @@ pub fn write_confirm_teleport(teleport_id: i32) -> Vec<u8> {
     w.into_vec()
 }
 
-/// Player Position (0x1a).
+/// Keep Alive (serverbound 0x12): sunucunun gönderdiği kimliği aynadan yazar.
+pub fn write_keep_alive(id: i64) -> Vec<u8> {
+    let mut w = ByteWriter::new();
+    w.i64(id);
+    w.into_vec()
+}
+
+/// Keep Alive (clientbound 0x23) gövdesini çözer.
+pub fn parse_keep_alive(body: &[u8]) -> io::Result<i64> {
+    let mut r = ByteReader::new(body);
+    r.i64()
+}
+
+/// Player Position (0x14).
 pub fn write_player_position(x: f64, y: f64, z: f64, on_ground: bool) -> Vec<u8> {
     let mut w = ByteWriter::new();
     w.f64(x);
@@ -222,7 +246,7 @@ pub fn write_player_position(x: f64, y: f64, z: f64, on_ground: bool) -> Vec<u8>
     w.into_vec()
 }
 
-/// Player Position And Rotation (0x1b).
+/// Player Position And Rotation (0x15).
 pub fn write_player_position_rotation(
     x: f64,
     y: f64,
@@ -241,7 +265,7 @@ pub fn write_player_position_rotation(
     w.into_vec()
 }
 
-/// Player Rotation (0x1c).
+/// Player Rotation (0x16).
 pub fn write_player_rotation(yaw: f32, pitch: f32, on_ground: bool) -> Vec<u8> {
     let mut w = ByteWriter::new();
     w.f32(yaw);
@@ -250,14 +274,14 @@ pub fn write_player_rotation(yaw: f32, pitch: f32, on_ground: bool) -> Vec<u8> {
     w.into_vec()
 }
 
-/// Player On Ground (0x1d).
+/// Player On Ground (0x17).
 pub fn write_player_on_ground(on_ground: bool) -> Vec<u8> {
     let mut w = ByteWriter::new();
     w.bool(on_ground);
     w.into_vec()
 }
 
-/// Player Action / digging (0x24): durum, blok pozisyonu (paketli), yüz.
+/// Player Action / digging (0x1d): durum, blok pozisyonu (paketli), yüz.
 pub fn write_player_action(status: i32, pos: (i32, i32, i32), face: i32) -> Vec<u8> {
     let mut w = ByteWriter::new();
     w.varint(status);
@@ -432,5 +456,42 @@ mod tests {
         let mut w = ByteWriter::new();
         w.varint(i32::MAX);
         assert!(parse_remove_entities(&w.into_vec()).is_err());
+    }
+
+    /// Kimlikler resmî protokol 763 (1.20/1.20.1) tablosuyla sabitlenir.
+    #[test]
+    fn protocol_763_packet_ids_match_reference_table() {
+        assert_eq!(SB_CONFIRM_TELEPORT, 0x00);
+        assert_eq!(SB_KEEP_ALIVE, 0x12);
+        assert_eq!(SB_PLAYER_POSITION, 0x14);
+        assert_eq!(SB_PLAYER_POSITION_ROTATION, 0x15);
+        assert_eq!(SB_PLAYER_ROTATION, 0x16);
+        assert_eq!(SB_PLAYER_ON_GROUND, 0x17);
+        assert_eq!(SB_PLAYER_ACTION, 0x1d);
+        assert_eq!(SB_HELD_ITEM, 0x28);
+        assert_eq!(SB_SWING_ARM, 0x2f);
+        assert_eq!(SB_USE_ITEM_ON, 0x31);
+        assert_eq!(SB_USE_ITEM, 0x32);
+        assert_eq!(CB_ADD_ENTITY, 0x01);
+        assert_eq!(CB_BLOCK_BREAK_ANIMATION, 0x07);
+        assert_eq!(CB_KEEP_ALIVE, 0x23);
+        assert_eq!(CB_CHUNK_DATA, 0x24);
+        assert_eq!(CB_UPDATE_ENTITY_POSITION, 0x2b);
+        assert_eq!(CB_UPDATE_ENTITY_POSITION_ROTATION, 0x2c);
+        assert_eq!(CB_REMOVE_ENTITIES, 0x3e);
+        assert_eq!(CB_SYNCHRONIZE_PLAYER_POSITION, 0x3c);
+        assert_eq!(CB_TELEPORT_ENTITY, 0x68);
+        assert_eq!(CB_UPDATE_HEALTH, 0x57);
+        assert_eq!(CB_UPDATE_TIME, 0x5e);
+    }
+
+    #[test]
+    fn keep_alive_roundtrip() {
+        // Clientbound gövde: tek i64; serverbound aynı kimliği aynadan yazar.
+        let body = write_keep_alive(0x1122_3344_5566_7788);
+        assert_eq!(body.len(), 8);
+        assert_eq!(parse_keep_alive(&body).unwrap(), 0x1122_3344_5566_7788);
+        // Negatif kimlikler de (vanilla rastgele i64) sorunsuz döner.
+        assert_eq!(parse_keep_alive(&write_keep_alive(-42)).unwrap(), -42);
     }
 }

@@ -35,9 +35,9 @@ pub use deflate::{inflate, zlib_compress, zlib_decompress};
 pub use play::SyncPlayerPosition;
 pub use status::{parse_status, StatusResponse};
 
-/// Sunucudan gözlemlenecek protokol sürümü.
-/// TODO(clean-room): Canlı vanilla sunucusuna handshake yapıp doldur.
-pub const PROTOCOL_VERSION: i32 = 0;
+/// Sunucudan gözlemlenecek protokol sürümü — 1.20.1 (763).
+/// Kimlikler `play.rs` içinde resmî paket tablosuyla doğrulandı.
+pub const PROTOCOL_VERSION: i32 = 763;
 
 /// Varsayılan test sunucu adresi.
 pub const CRAFTYA_HOST: &str = "craftya.aternos.me";

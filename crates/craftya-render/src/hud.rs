@@ -20,9 +20,12 @@ pub enum Tex {
     Font,
     Hotbar,
     Selection,
+    /// Dünya atlası — hotbar eşya ikonları (`uv` alanı zorunlu).
+    Atlas,
 }
 
 /// Sprite: tam doku veya tek glif (`glyph` Some ise Font hücresi).
+/// `uv` Some ise sprite, atlas içinde `[u0,v0,u1,v1]` bölgesini gösterir.
 #[derive(Clone, Copy, Debug)]
 pub struct Sprite {
     pub tex: Tex,
@@ -32,6 +35,7 @@ pub struct Sprite {
     pub h: f32,
     pub rgba: [f32; 4],
     pub glyph: Option<u8>,
+    pub uv: Option<[f32; 4]>,
 }
 
 const RECT_SHADER: &str = r#"
@@ -83,6 +87,7 @@ pub struct Hud {
     font_bg: wgpu::BindGroup,
     hotbar_bg: wgpu::BindGroup,
     sel_bg: wgpu::BindGroup,
+    atlas_bg: wgpu::BindGroup,
     rect_buf: wgpu::Buffer,
     sprite_buf: wgpu::Buffer,
     /// Doğal boyutlar (yerleşim hesabı için).
@@ -162,6 +167,8 @@ impl Hud {
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
         assets: &AssetIndex,
+        atlas_view: &wgpu::TextureView,
+        atlas_sampler: &wgpu::Sampler,
     ) -> Result<Hud, String> {
         // ── Dokular ──
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -218,6 +225,21 @@ impl Hud {
         let font_bg = mk_bg(&font_view);
         let hotbar_bg = mk_bg(&hotbar_view);
         let sel_bg = mk_bg(&sel_view);
+        // Dünya atlası (eşya ikonları) — State'in atlas dokusunu paylaşır.
+        let atlas_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("hud-atlas-bg"),
+            layout: &bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(atlas_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(atlas_sampler),
+                },
+            ],
+        });
 
         // Doğal boyutlar (sprite yükleyiciden yeniden okumak yerine sakla)
         let hb_bytes = assets
@@ -325,6 +347,7 @@ impl Hud {
             font_bg,
             hotbar_bg,
             sel_bg,
+            atlas_bg,
             rect_buf,
             sprite_buf,
             hotbar_w: hb_img.width,
@@ -380,7 +403,9 @@ impl Hud {
             let (x0, y0) = ndc(sp.x, sp.y);
             let (x1, y1) = ndc(sp.x + sp.w, sp.y + sp.h);
             let (mut u0, mut v0, mut u1, mut v1) = (0.0f32, 0.0f32, 1.0f32, 1.0f32);
-            if let Some(code) = sp.glyph {
+            if let Some(uv) = sp.uv {
+                (u0, v0, u1, v1) = (uv[0], uv[1], uv[2], uv[3]);
+            } else if let Some(code) = sp.glyph {
                 let c = (code & 15) as f32 / 16.0;
                 let r = ((code >> 4) as f32) / 16.0;
                 u0 = c;
@@ -438,6 +463,7 @@ impl Hud {
                     Tex::Font => &self.font_bg,
                     Tex::Hotbar => &self.hotbar_bg,
                     Tex::Selection => &self.sel_bg,
+                    Tex::Atlas => &self.atlas_bg,
                 };
                 pass.set_bind_group(0, bg, &[]);
                 let mut j = i;
@@ -471,6 +497,7 @@ pub fn text_sprites(
             h: size,
             rgba,
             glyph: Some(code),
+            uv: None,
         });
         cx += size;
     }

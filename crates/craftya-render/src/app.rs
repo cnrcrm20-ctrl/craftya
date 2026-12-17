@@ -11,7 +11,7 @@ use craftya_core::raycast::raycast;
 use craftya_core::{lod_level_for_distance, Chunk, ChunkManager, ChunkPos, LodLevel, MAX_Y, MIN_Y};
 use craftya_worldgen::overworld::Overworld;
 use craftya_worldgen::WorldGenerator;
-use glam::Mat4;
+use glam::{Mat4, Vec3};
 use wgpu::util::DeviceExt;
 use winit::event::{
     DeviceEvent, ElementState, Event, KeyEvent, MouseButton, MouseScrollDelta, Touch, TouchPhase,
@@ -24,7 +24,7 @@ use winit::window::{CursorGrabMode, Window, WindowBuilder};
 use crate::camera::Camera;
 use crate::hud::{text_sprites, text_width, Hud, Rect, Sprite, Tex};
 use crate::mesh::{build_chunk_meshes, ChunkMeshes, Vertex};
-use crate::texture_map::{build_atlas, load_strip, Atlas, StripTexture};
+use crate::texture_map::{build_atlas, load_strip, uv_rect, Atlas, FaceClass, StripTexture};
 
 /// Hotbar'daki öğeler (blok state id'leri) — 1-9 tuşları.
 const HOTBAR_ITEMS: [u16; 9] = [1, 4, 9998, 14, 15, 9997, 9996, 9994, 9995];
@@ -59,11 +59,29 @@ const STREAM_BUDGET: usize = 6;
 /// Açılışta senkron doldurulacak chunk sayısı (hızlı ilk görüntü).
 const INITIAL_FILL: usize = 49;
 
+// ── Oyuncu fiziği (M12) ─────────────────────────────────────────────────────
+/// Göz yüksekliği (ayak → kamera), vanilla 1.62 blok.
+const EYE_H: f32 = 1.62;
+/// Oyuncu kutusunun yarı genişliği (vanilla 0.3).
+const PLAYER_HALF: f32 = 0.3;
+/// Oyuncu kutusu yüksekliği (vanilla 1.8).
+const PLAYER_HEIGHT: f32 = 1.8;
+/// Yerçekimi (vanilla ~0.08 blok/tick² × 400 ≈ 32 m/s²).
+const GRAVITY: f32 = 32.0;
+/// Zıplama hızı (vanilla zıplama yüksekliği ≈1.25 blok → v=√(2·g·h)≈9).
+const JUMP_V: f32 = 9.0;
+/// Yürüme hızı (vanilla ~4.317 m/s; dokunmatik için biraz hızlı).
+const WALK_SPEED: f32 = 4.6;
+/// Tam gün süresi (10 dk — vanilla 20 dk; mobil demo için yarı).
+const DAY_LEN: f32 = 600.0;
+
 const SHADER: &str = r#"
 struct Uniforms {
     view_proj: mat4x4<f32>,
     time: f32,
     frames: f32,
+    day: f32,
+    pad0: f32,
 };
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(1) @binding(0) var t_diffuse: texture_2d<f32>;
@@ -99,7 +117,28 @@ fn vs(in: VsIn) -> VsOut {
 fn fs(in: VsOut) -> @location(0) vec4<f32> {
     let c = textureSample(t_diffuse, s_diffuse, in.uv);
     if (c.a < 0.5) { discard; }
-    return vec4<f32>(c.rgb * in.light, 1.0);
+    // Gün döngüsü: gündüz tam parlaklık, gece ~%30 (u.day 0.06..1.0).
+    let ambient = 0.30 + 0.70 * u.day;
+    return vec4<f32>(c.rgb * in.light * ambient, 1.0);
+}
+"#;
+
+/// Blok seçim çerçevesi — 12 kenar, çizgi topolojisi.
+const OUTLINE_SHADER: &str = r#"
+struct Uniforms {
+    view_proj: mat4x4<f32>,
+    time: f32,
+    frames: f32,
+    day: f32,
+    pad0: f32,
+};
+@group(0) @binding(0) var<uniform> u: Uniforms;
+struct VsIn { @location(0) position: vec3<f32> };
+@vertex fn vs(in: VsIn) -> @builtin(position) vec4<f32> {
+    return u.view_proj * vec4<f32>(in.position, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.04, 0.04, 0.05, 1.0);
 }
 "#;
 
@@ -123,6 +162,67 @@ fn resolve_assets_root() -> String {
 }
 
 type World = HashMap<ChunkPos, Chunk>;
+
+/// Blok durumu → katı mı? (hava ve su saydam/katı değil).
+fn solid_block(b: u16) -> bool {
+    b != 0 && b != 9999
+}
+
+/// Dünya koordinatından blok durumu (yüklenmemiş chunk → hava; y < MIN_Y → taş).
+fn block_at(world: &World, x: i32, y: i32, z: i32) -> u16 {
+    if y < MIN_Y {
+        return 1; // dünya tabanı (bedrock yerine güvenli taş)
+    }
+    if y >= MAX_Y {
+        return 0;
+    }
+    let pos = ChunkPos::new(x.div_euclid(16), z.div_euclid(16));
+    match world.get(&pos) {
+        Some(c) => c.block(x.rem_euclid(16) as usize, y, z.rem_euclid(16) as usize),
+        None => 0,
+    }
+}
+
+/// AABB içinde katı blok var mı? (kenar teması çarpışma sayılmaz.)
+fn hits_solid(world: &World, min: Vec3, max: Vec3) -> bool {
+    let (x0, x1) = (min.x.floor() as i32, max.x.floor() as i32);
+    let (y0, y1) = (min.y.floor() as i32, max.y.floor() as i32);
+    let (z0, z1) = (min.z.floor() as i32, max.z.floor() as i32);
+    for x in x0..=x1 {
+        for y in y0..=y1 {
+            for z in z0..=z1 {
+                if (x as f32) >= max.x || (x + 1) as f32 <= min.x {
+                    continue;
+                }
+                if (y as f32) >= max.y || (y + 1) as f32 <= min.y {
+                    continue;
+                }
+                if (z as f32) >= max.z || (z + 1) as f32 <= min.z {
+                    continue;
+                }
+                if solid_block(block_at(world, x, y, z)) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Blok kırma süresi (saniye) — aletsiz, vanilla hissi için yaklaşık değerler.
+fn break_seconds(state: u16) -> f32 {
+    match state {
+        9996 => 0.30,         // yaprak
+        9994 => 0.45,         // cam
+        4 | 8 | 9998 => 0.75, // toprak / çim / kum
+        15 | 9995 => 1.50,    // kalas / tezgah
+        9997 => 2.00,         // meşe kütük
+        14 => 3.00,           // çakıl taşı
+        1 => 3.50,            // taş
+        33 => f32::INFINITY,  // bedrock — kırılamaz
+        _ => 1.50,
+    }
+}
 
 /// Chunk başına GPU tamponları (M11: parçacıklı çizim — tüm dünya tek mesh değil).
 struct ChunkGpu {
@@ -224,6 +324,36 @@ struct State {
     logged_first_frame: bool,
     /// Ardışık render hatası sayacı (log throttling + kurtarma).
     render_errors: u32,
+    // ── Oyuncu fiziği (M12) ──
+    /// Dikey hız (blok/saniye).
+    vel_y: f32,
+    /// Zemin teması.
+    on_ground: bool,
+    /// Son zemin çıkışından beri ulaşılan en yüksek ayak hizası (düşme hasarı).
+    peak_feet: f32,
+    /// Can (0–20; 10 kalp).
+    health: u8,
+    /// Ölü ekranı aktif mi.
+    dead: bool,
+    /// Spawn noktası.
+    spawn: Vec3,
+    // ── Kırma / nişan ──
+    /// Bakılan blok (her kare hesaplanır; seçim çerçevesi + kırma hedefi).
+    aim: Option<(i32, i32, i32)>,
+    /// Kırma hedefi (basılı tutma değişince sıfırlanır).
+    break_target: Option<(i32, i32, i32)>,
+    /// Kırma ilerlemesi 0..1.
+    break_progress: f32,
+    /// Sol fare tuşu basılı mı.
+    mouse_break: bool,
+    // ── Gün döngüsü ──
+    /// Gün saati (0..DAY_LEN).
+    time_of_day: f32,
+    /// Ortam ışığı 0.06 (gece) .. 1.0 (gündüz).
+    day_factor: f32,
+    // ── Blok seçim çerçevesi ──
+    outline_pipeline: wgpu::RenderPipeline,
+    outline_buf: wgpu::Buffer,
 }
 
 /// Tuş seti (std HashSet yerine yer tutucu — sadece contains/insert/remove).
@@ -276,11 +406,19 @@ fn padded_upload_bytes(rgba: &[u8], width: u32, height: u32) -> (Vec<u8>, u32) {
     (padded, stride)
 }
 
-fn write_uniform(queue: &wgpu::Queue, buf: &wgpu::Buffer, vp: Mat4, time: f32, frames: f32) {
+fn write_uniform(
+    queue: &wgpu::Queue,
+    buf: &wgpu::Buffer,
+    vp: Mat4,
+    time: f32,
+    frames: f32,
+    day: f32,
+) {
     let mut data = [0f32; 20];
     data[..16].copy_from_slice(&vp.to_cols_array());
     data[16] = time;
     data[17] = frames;
+    data[18] = day;
     queue.write_buffer(buf, 0, bytemuck::cast_slice(&data));
 }
 
@@ -347,7 +485,8 @@ impl State {
             label: Some("uniform-bgl"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
+                // VERTEX (view_proj) + FRAGMENT (gün ambient'i)
+                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
@@ -566,6 +705,69 @@ impl State {
             false, // su derinlik yazmaz — saydamlık korunur
         );
 
+        // ── Blok seçim çerçevesi (çizgi topolojisi, derinlik yazmasız) ──
+        let outline_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("outline-shader"),
+            source: wgpu::ShaderSource::Wgsl(OUTLINE_SHADER.into()),
+        });
+        let outline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("outline-pl"),
+            bind_group_layouts: &[&uniform_bgl],
+            push_constant_ranges: &[],
+        });
+        let outline_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("outline"),
+            layout: Some(&outline_layout),
+            vertex: wgpu::VertexState {
+                module: &outline_shader,
+                entry_point: "vs",
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: 12, // vec3
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3],
+                }],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &outline_shader,
+                entry_point: "fs",
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::LineList,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth24Plus,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::LessEqual,
+                stencil: wgpu::StencilState::default(),
+                // Çizgilerin blok yüzeyine gömülmesini engelle
+                bias: wgpu::DepthBiasState {
+                    constant: -2,
+                    slope_scale: -2.0,
+                    clamp: 0.0,
+                },
+            }),
+            multisample: wgpu::MultisampleState {
+                count: 1,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview: None,
+        });
+        let outline_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("outline-buf"),
+            size: 24 * 12, // 12 kenar × 2 uç × vec3
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        // Outline, her karede yazılan uniform_opaque_bg'yi paylaşır (aynı vp,
+        // aynı bind group layout — ayrı uniform gerekmez).
+
         // ── Chunk akışı (M11): hızlı başlangıç doldurması ──
         // Kamera (0,90,40) → merkez chunk (0,2).
         let mut manager = ChunkManager::new(CHUNK_RADIUS, STREAM_BUDGET);
@@ -595,9 +797,13 @@ impl State {
             inventory.slots[i] = Some(craftya_core::inventory::ItemStack::new(item, 64));
         }
 
-        // HUD — device/queue State'e taşınmadan önce
-        let hud = Hud::new(&device, &queue, format, assets)?;
+        // HUD — device/queue State'e taşınmadan önce (atlas dokusunu paylaşır)
+        let hud = Hud::new(&device, &queue, format, assets, &atlas_view, &atlas_sampler)?;
         platform_log("hud hazır — state kuruluyor");
+
+        // Spawn: arazi yüzeyinin biraz üstünde (0, 40) — düşme hasarı yok.
+        let spawn = Vec3::new(0.0, gen.height_at(0, 40) as f32 + 1.5 + EYE_H, 40.0);
+        platform_log(&format!("spawn: y={:.1}", spawn.y));
 
         Ok(State {
             window,
@@ -617,7 +823,7 @@ impl State {
             uniform_water_bg,
             atlas_bg,
             water_bg,
-            camera: Camera::new(glam::Vec3::new(0.0, 90.0, 40.0)),
+            camera: Camera::new(spawn),
             world,
             atlas,
             inventory,
@@ -633,6 +839,20 @@ impl State {
             fps_value: 0,
             logged_first_frame: false,
             render_errors: 0,
+            vel_y: 0.0,
+            on_ground: false,
+            peak_feet: spawn.y - EYE_H,
+            health: 20,
+            dead: false,
+            spawn,
+            aim: None,
+            break_target: None,
+            break_progress: 0.0,
+            mouse_break: false,
+            time_of_day: DAY_LEN * 0.25, // sabah 06:00'da başla
+            day_factor: 1.0,
+            outline_pipeline,
+            outline_buf,
         })
     }
 
@@ -656,6 +876,7 @@ impl State {
     /// - Sol alt (%40 w, %45 h altı): yüzen joystick (yürüme)
     /// - Sağ kenar (%82 w üstü): JUMP / BREAK / PLACE butonları
     /// - Kalan her yer: bakış sürükleme
+    /// - Ölü ekranı: her dokunuş yeniden doğdurur.
     fn touch_event(&mut self, t: &Touch) {
         let scale = self.window.scale_factor();
         let size = self.window.inner_size();
@@ -666,14 +887,18 @@ impl State {
         self.touch.seen = true;
         match t.phase {
             TouchPhase::Started => {
+                if self.dead {
+                    self.respawn();
+                    return;
+                }
                 if x > w * 0.80 {
                     if y > h * 0.58 && y <= h * 0.78 {
                         self.touch.jump_id = Some(t.id);
                         return;
                     }
                     if y > h * 0.38 && y <= h * 0.58 {
+                        // Basılı tutma kırması — ilerleme update()'de işlenir.
                         self.touch.break_id = Some(t.id);
-                        self.break_block();
                         return;
                     }
                     if y > h * 0.18 && y <= h * 0.38 {
@@ -735,6 +960,13 @@ impl State {
     fn key(&mut self, code: KeyCode, state: ElementState) {
         match state {
             ElementState::Pressed => {
+                // Ölü ekranı: Space/Enter ile yeniden doğ
+                if self.dead
+                    && matches!(code, KeyCode::Space | KeyCode::Enter | KeyCode::NumpadEnter)
+                {
+                    self.respawn();
+                    return;
+                }
                 // 1-9: hotbar seçimi
                 if let KeyCode::Digit1
                 | KeyCode::Digit2
@@ -873,55 +1105,28 @@ impl State {
         // M11: frame başına chunk akışı (bütçe: STREAM_BUDGET)
         self.stream_chunks();
 
-        let speed = 24.0 * dt;
-        // Klavye + dokunmatik birleşik hareket girdisi (M8b)
-        let mut mv_f = 0i32;
-        let mut mv_s = 0i32;
-        let mut mv_u = 0i32;
-        if self.keys.contains(&KeyCode::KeyW) {
-            mv_f += 1;
-        }
-        if self.keys.contains(&KeyCode::KeyS) {
-            mv_f -= 1;
-        }
-        if self.keys.contains(&KeyCode::KeyD) {
-            mv_s += 1;
-        }
-        if self.keys.contains(&KeyCode::KeyA) {
-            mv_s -= 1;
-        }
-        if self.keys.contains(&KeyCode::Space) {
-            mv_u += 1;
-        }
-        if self.keys.contains(&KeyCode::ShiftLeft) {
-            mv_u -= 1;
-        }
-        if let Some((_, ox, oy, lx, ly)) = self.touch.dpad {
-            const DEAD: f64 = 18.0;
-            let dx = lx - ox;
-            let dy = ly - oy;
-            if dx < -DEAD {
-                mv_s -= 1;
-            } else if dx > DEAD {
-                mv_s += 1;
-            }
-            if dy < -DEAD {
-                mv_f += 1; // yukarı sürükle = ileri
-            } else if dy > DEAD {
-                mv_f -= 1;
-            }
-        }
-        if self.touch.jump_id.is_some() {
-            mv_u += 1;
-        }
-        if mv_f != 0 {
-            self.camera.move_forward(speed * mv_f as f32);
-        }
-        if mv_s != 0 {
-            self.camera.move_strafe(speed * mv_s as f32);
-        }
-        if mv_u != 0 {
-            self.camera.move_up(speed * mv_u as f32);
+        // Gün döngüsü: gündüz/gece + saat (HUD + shader ambient'i)
+        self.time_of_day = (self.time_of_day + dt) % DAY_LEN;
+        let sun = (self.time_of_day / DAY_LEN * std::f32::consts::TAU).sin();
+        let t = ((sun + 0.15) / 0.45).clamp(0.0, 1.0);
+        self.day_factor = (t * t * (3.0 - 2.0 * t)).clamp(0.06, 1.0);
+
+        if self.dead {
+            self.aim = None;
+            self.break_progress = 0.0;
+            self.break_target = None;
+        } else {
+            // Nişanlanan blok (seçim çerçevesi + kırma hedefi)
+            let eye = (
+                self.camera.pos.x as f64,
+                self.camera.pos.y as f64,
+                self.camera.pos.z as f64,
+            );
+            let f = self.camera.forward();
+            self.aim = raycast(&self.world, eye, (f.x as f64, f.y as f64, f.z as f64), 6.0)
+                .map(|h| (h.x, h.y, h.z));
+            self.physics(dt);
+            self.update_breaking(dt);
         }
 
         // FPS + durum çubuğu (0.5 sn'de bir)
@@ -930,7 +1135,7 @@ impl State {
         if elapsed >= 0.5 {
             let fps = (self.fps_frames as f32 / elapsed) as u32;
             self.window.set_title(&format!(
-                "Craftya | {} FPS | chunk {}/{} | slot {} | WASD uçuş, sol tık kır, sağ tık koy",
+                "Craftya | {} FPS | chunk {}/{} | slot {} | WASD yurur, Space zipla, sol tik basili tut kir",
                 fps,
                 self.manager.loaded_count(),
                 self.manager.desired_count(),
@@ -939,6 +1144,219 @@ impl State {
             self.fps_value = fps;
             self.fps_frames = 0;
             self.fps_last = Instant::now();
+        }
+    }
+
+    /// Oyuncu fiziği (M12): yürüme, yerçekimi, çarpışma, zıplama, düşme hasarı.
+    fn physics(&mut self, dt: f32) {
+        // — Yatay girdi (loksenel: z=ileri, x=sağ) → dünya yönü —
+        let mut wish = Vec3::ZERO;
+        if self.keys.contains(&KeyCode::KeyW) {
+            wish.z += 1.0;
+        }
+        if self.keys.contains(&KeyCode::KeyS) {
+            wish.z -= 1.0;
+        }
+        if self.keys.contains(&KeyCode::KeyD) {
+            wish.x += 1.0;
+        }
+        if self.keys.contains(&KeyCode::KeyA) {
+            wish.x -= 1.0;
+        }
+        if let Some((_, ox, oy, lx, ly)) = self.touch.dpad {
+            const DEAD: f64 = 18.0;
+            let dx = lx - ox;
+            let dy = ly - oy;
+            if dx < -DEAD {
+                wish.x -= 1.0;
+            } else if dx > DEAD {
+                wish.x += 1.0;
+            }
+            if dy < -DEAD {
+                wish.z += 1.0;
+            } else if dy > DEAD {
+                wish.z -= 1.0;
+            }
+        }
+        let (sy, cy) = (self.camera.yaw.sin(), self.camera.yaw.cos());
+        // forward=(sy,0,cy), right=(-cy,0,sy)
+        let dir = Vec3::new(sy * wish.z - cy * wish.x, 0.0, cy * wish.z + sy * wish.x);
+        let (mut dx, mut dz) = (0.0f32, 0.0f32);
+        if dir.length_squared() > 0.0 {
+            let step = dir.normalize() * (WALK_SPEED * dt);
+            dx = step.x;
+            dz = step.z;
+        }
+
+        // — Su kontrolü (ayak hizası) —
+        let feet0 = self.camera.pos.y - EYE_H;
+        let bx = self.camera.pos.x as i32;
+        let bz = self.camera.pos.z as i32;
+        let in_water = block_at(&self.world, bx, (feet0 + 0.1) as i32, bz) == 9999
+            || block_at(&self.world, bx, (feet0 + 1.0) as i32, bz) == 9999;
+
+        // — Zıplama / yüzme —
+        let jump = self.keys.contains(&KeyCode::Space) || self.touch.jump_id.is_some();
+        if jump {
+            if self.on_ground {
+                self.vel_y = JUMP_V;
+                self.on_ground = false;
+                self.peak_feet = feet0;
+            } else if in_water {
+                // Yüzme: basılı tutarken yukarı itici
+                self.vel_y = (self.vel_y + 24.0 * dt).max(4.5);
+            }
+        }
+        // Yerçekimi + su direnci
+        self.vel_y -= GRAVITY * dt;
+        if in_water {
+            self.vel_y *= 0.82;
+        }
+        if self.vel_y < -48.0 {
+            self.vel_y = -48.0;
+        }
+        let dy = self.vel_y * dt;
+
+        // — Hareket + blok çarpışması (eksen ayrık, ara adımlı) —
+        self.move_with_collision(dx, dy, dz);
+
+        // — Zemin / düşme zirvesi takibi —
+        let feet = self.camera.pos.y - EYE_H;
+        if self.on_ground {
+            self.peak_feet = feet;
+        } else if feet > self.peak_feet {
+            self.peak_feet = feet;
+        }
+    }
+
+    /// Eksen ayrık, ara adımlı hareket. Çarpışmada konumu geri alır;
+    /// aşağı inişte `on_ground` + düşme hasarı üretir.
+    fn move_with_collision(&mut self, dx: f32, dy: f32, dz: f32) {
+        // Oyuncunun chunk'ı henüz yüklenmediyse don — içine düşmeyi önle.
+        let ccx = (self.camera.pos.x.floor() as i32).div_euclid(16);
+        let ccz = (self.camera.pos.z.floor() as i32).div_euclid(16);
+        if !self.manager.is_loaded(ChunkPos::new(ccx, ccz)) {
+            return;
+        }
+        let mut rem = Vec3::new(dx, dy, dz);
+        let mut landed = false;
+        while rem.length_squared() > 1e-12 {
+            let step = rem.clamp_length_max(0.04);
+            rem -= step;
+            if step.x != 0.0 {
+                let old = self.camera.pos.x;
+                self.camera.pos.x += step.x;
+                let (min, max) = self.player_aabb();
+                if hits_solid(&self.world, min, max) {
+                    self.camera.pos.x = old;
+                }
+            }
+            if step.z != 0.0 {
+                let old = self.camera.pos.z;
+                self.camera.pos.z += step.z;
+                let (min, max) = self.player_aabb();
+                if hits_solid(&self.world, min, max) {
+                    self.camera.pos.z = old;
+                }
+            }
+            if step.y != 0.0 {
+                let old = self.camera.pos.y;
+                self.camera.pos.y += step.y;
+                let (min, max) = self.player_aabb();
+                if hits_solid(&self.world, min, max) {
+                    self.camera.pos.y = old;
+                    if step.y < 0.0 {
+                        landed = true;
+                    }
+                    self.vel_y = 0.0;
+                }
+            }
+        }
+        if landed {
+            if !self.on_ground {
+                self.land(); // ilk iniş: düşme hasarı
+            }
+            self.on_ground = true;
+        } else if dy <= 0.0 {
+            // Yukarı hareket değilse ve engel yoksa havadayız
+            self.on_ground = false;
+        }
+    }
+
+    /// İlk iniş: 3 blok üzeri düşüşten hasar; ölüm → ölü ekranı.
+    fn land(&mut self) {
+        let feet = self.camera.pos.y - EYE_H;
+        let fall = self.peak_feet - feet;
+        if fall > 3.0 {
+            let dmg = (fall - 3.0) as u32;
+            if dmg > 0 {
+                self.health = self.health.saturating_sub(dmg.min(255) as u8);
+                platform_log(&format!("düşme hasarı -{dmg} (can={})", self.health));
+                if self.health == 0 {
+                    self.die();
+                }
+            }
+        }
+        self.peak_feet = feet;
+    }
+
+    /// Ölü ekranı.
+    fn die(&mut self) {
+        self.dead = true;
+        self.vel_y = 0.0;
+        platform_log("oyuncu öldü — yeniden doğmak için dokun / Space");
+    }
+
+    /// Spawn noktasında yeniden doğ.
+    fn respawn(&mut self) {
+        self.camera.pos = self.spawn;
+        self.vel_y = 0.0;
+        self.health = 20;
+        self.dead = false;
+        self.on_ground = false;
+        self.peak_feet = self.spawn.y - EYE_H;
+        self.break_progress = 0.0;
+        self.break_target = None;
+        platform_log("yeniden doğuldu");
+    }
+
+    /// Oyuncu AABB'si (kamera konumundan türetilir).
+    fn player_aabb(&self) -> (Vec3, Vec3) {
+        let p = self.camera.pos;
+        let feet = p.y - EYE_H;
+        (
+            Vec3::new(p.x - PLAYER_HALF, feet, p.z - PLAYER_HALF),
+            Vec3::new(p.x + PLAYER_HALF, feet + PLAYER_HEIGHT, p.z + PLAYER_HALF),
+        )
+    }
+
+    /// Basılı tutma kırması: hedef sabitken ilerleme birikir, dolunca kır.
+    fn update_breaking(&mut self, dt: f32) {
+        let breaking = self.mouse_break || self.touch.break_id.is_some();
+        if !breaking {
+            self.break_progress = 0.0;
+            self.break_target = None;
+            return;
+        }
+        let Some(key) = self.aim else {
+            self.break_progress = 0.0;
+            self.break_target = None;
+            return;
+        };
+        if self.break_target != Some(key) {
+            self.break_target = Some(key);
+            self.break_progress = 0.0;
+        }
+        let state = block_at(&self.world, key.0, key.1, key.2);
+        let total = break_seconds(state);
+        if !total.is_finite() {
+            return; // bedrock
+        }
+        self.break_progress += dt / total;
+        if self.break_progress >= 1.0 {
+            self.break_block();
+            self.break_progress = 0.0;
+            self.break_target = None;
         }
     }
 
@@ -1003,15 +1421,37 @@ impl State {
             );
         }
 
-        // ── Durum satırı (üst sol): FPS + chunk sayacı ──
+        // ── Durum satırı (üst sol): FPS + chunk + oyun saati ──
         let fs = (h * 0.032).clamp(11.0, 22.0);
+        let mins = ((self.time_of_day / DAY_LEN) * 1440.0 + 360.0) % 1440.0;
         let status = format!(
-            "{} FPS  chunk {}/{}",
+            "{} FPS  chunk {}/{}  {:02}:{:02}",
             self.fps_value,
             self.manager.loaded_count(),
-            self.manager.desired_count()
+            self.manager.desired_count(),
+            (mins / 60.0) as u32,
+            (mins % 60.0) as u32
         );
         text_sprites(&status, 8.0, 6.0, fs, [1.0, 1.0, 1.0, 0.9], &mut sprites);
+
+        // ── Nişangâh (ortada) ──
+        let cx = w * 0.5;
+        let cy = h * 0.5;
+        let ch = (h * 0.022).clamp(7.0, 16.0);
+        rects.push(Rect {
+            x: cx - ch,
+            y: cy - 1.0,
+            w: ch * 2.0,
+            h: 2.0,
+            rgba: [1.0, 1.0, 1.0, 0.85],
+        });
+        rects.push(Rect {
+            x: cx - 1.0,
+            y: cy - ch,
+            w: 2.0,
+            h: ch * 2.0,
+            rgba: [1.0, 1.0, 1.0, 0.85],
+        });
 
         // ── Hotbar (alt orta — mobilde büyütülür) ──
         let hb_scale = if touch_ui { 2.0 } else { 1.6 };
@@ -1028,7 +1468,26 @@ impl State {
             h: hb_h,
             rgba: [1.0; 4],
             glyph: None,
+            uv: None,
         });
+        // ── Eşya ikonları (atlas bölgesi, vanilla slot konumu3+20i) ──
+        let isz = 16.0 * hb_scale;
+        for i in 0..9usize {
+            let Some(stack) = self.inventory.slots.get(i).copied().flatten() else {
+                continue;
+            };
+            let uv = uv_rect(stack.item, FaceClass::Top, &self.atlas);
+            sprites.push(Sprite {
+                tex: Tex::Atlas,
+                x: hb_x + (3.0 + 20.0 * i as f32) * hb_scale,
+                y: hb_y + 3.0 * hb_scale,
+                w: isz,
+                h: isz,
+                rgba: [1.0; 4],
+                glyph: None,
+                uv: Some(uv),
+            });
+        }
         // Seçim çerçevesi (vanilla hotbar: slot 20px, seçim 24px, -1px)
         let sel = self.inventory.selected as f32;
         sprites.push(Sprite {
@@ -1039,7 +1498,62 @@ impl State {
             h: self.hud.sel_h as f32 * hb_scale,
             rgba: [1.0; 4],
             glyph: None,
+            uv: None,
         });
+
+        // ── Can göstergesi (10 kalp ×2 can) — hotbar'ın üstünde ──
+        let hh = (hb_h * 0.34).clamp(8.0, 20.0);
+        let hy = hb_y - hh - 6.0;
+        for i in 0..10u32 {
+            let x = hb_x + i as f32 * (hh + 2.0);
+            rects.push(Rect {
+                x,
+                y: hy,
+                w: hh,
+                h: hh,
+                rgba: [0.10, 0.10, 0.12, 0.85],
+            });
+            let hp = self.health as i32 - (i as i32) * 2;
+            if hp >= 2 {
+                rects.push(Rect {
+                    x,
+                    y: hy,
+                    w: hh,
+                    h: hh,
+                    rgba: [0.86, 0.15, 0.18, 1.0],
+                });
+            } else if hp == 1 {
+                rects.push(Rect {
+                    x,
+                    y: hy,
+                    w: hh * 0.5,
+                    h: hh,
+                    rgba: [0.86, 0.15, 0.18, 1.0],
+                });
+            }
+        }
+
+        // ── Kırma ilerleme çubuğu (nişangâhın altında) ──
+        if self.break_progress > 0.0 {
+            let bw = (w * 0.14).clamp(70.0, 220.0);
+            let bh = (h * 0.016).clamp(6.0, 14.0);
+            let bx = (w - bw) / 2.0;
+            let by = cy + ch + 10.0;
+            rects.push(Rect {
+                x: bx,
+                y: by,
+                w: bw,
+                h: bh,
+                rgba: [0.05, 0.05, 0.08, 0.7],
+            });
+            rects.push(Rect {
+                x: bx,
+                y: by,
+                w: bw * self.break_progress.clamp(0.0, 1.0),
+                h: bh,
+                rgba: [0.25, 0.9, 0.35, 1.0],
+            });
+        }
         // Slot numaraları (seçili olan parlak)
         let ns = (hb_h * 0.32).max(9.0);
         for i in 0..9u32 {
@@ -1117,6 +1631,41 @@ impl State {
             }
         }
 
+        // ── Ölü ekranı (en üstte) ──
+        if self.dead {
+            rects.push(Rect {
+                x: 0.0,
+                y: 0.0,
+                w,
+                h,
+                rgba: [0.14, 0.01, 0.02, 0.74],
+            });
+            let ts = (w * 0.07).clamp(22.0, 72.0);
+            let title = "OYUN BITTI";
+            text_sprites(
+                title,
+                (w - text_width(title, ts)) / 2.0,
+                h * 0.30,
+                ts,
+                [1.0, 1.0, 1.0, 1.0],
+                &mut sprites,
+            );
+            let hs = (ts * 0.40).max(13.0);
+            let hint = if touch_ui {
+                "yeniden dogmak icin dokun"
+            } else {
+                "yeniden dogmak icin Space"
+            };
+            text_sprites(
+                hint,
+                (w - text_width(hint, hs)) / 2.0,
+                h * 0.30 + ts * 1.35,
+                hs,
+                [1.0, 0.82, 0.82, 0.95],
+                &mut sprites,
+            );
+        }
+
         (rects, sprites)
     }
 
@@ -1139,13 +1688,21 @@ impl State {
         let aspect = self.config.width as f32 / self.config.height.max(1) as f32;
         let vp = self.camera.view_proj(aspect);
         let time = self.started.elapsed().as_secs_f32();
-        write_uniform(&self.queue, &self.uniform_opaque, vp, 0.0, 0.0);
+        write_uniform(
+            &self.queue,
+            &self.uniform_opaque,
+            vp,
+            0.0,
+            0.0,
+            self.day_factor,
+        );
         write_uniform(
             &self.queue,
             &self.uniform_water,
             vp,
             time,
             self.water_frames(),
+            self.day_factor,
         );
 
         let mut encoder = self
@@ -1161,11 +1718,15 @@ impl State {
                     view: &view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.53,
-                            g: 0.81,
-                            b: 0.92,
-                            a: 1.0,
+                        // Gökyüzü: gündüz (0.53,0.81,0.92) ↔ gece (0.02,0.03,0.06)
+                        load: wgpu::LoadOp::Clear({
+                            let d = self.day_factor as f64;
+                            wgpu::Color {
+                                r: 0.02 + (0.53 - 0.02) * d,
+                                g: 0.03 + (0.81 - 0.03) * d,
+                                b: 0.06 + (0.92 - 0.06) * d,
+                                a: 1.0,
+                            }
                         }),
                         store: wgpu::StoreOp::Store,
                     },
@@ -1238,7 +1799,64 @@ impl State {
                 pass.draw_indexed(0..g.n_water, 0, 0..1);
             }
         }
-        // 3) Gömülü HUD geçişi (splash + metin + hotbar + dokunmatik)
+        // 3) Blok seçim çerçevesi (bakılan bloğun12 kenarı, çizgi listesi)
+        if let Some((bx, by, bz)) = self.aim {
+            let e = 0.005f32;
+            let (x0, y0, z0) = (bx as f32 - e, by as f32 - e, bz as f32 - e);
+            let (x1, y1, z1) = (
+                bx as f32 + 1.0 + e,
+                by as f32 + 1.0 + e,
+                bz as f32 + 1.0 + e,
+            );
+            // 8 köşe: alt yüz0-3 (saat yönü), üst yüz4-7
+            let corners: [[f32; 3]; 8] = [
+                [x0, y0, z0],
+                [x1, y0, z0],
+                [x1, y0, z1],
+                [x0, y0, z1],
+                [x0, y1, z0],
+                [x1, y1, z0],
+                [x1, y1, z1],
+                [x0, y1, z1],
+            ];
+            let edges: [usize; 24] = [
+                0, 1, 1, 2, 2, 3, 3, 0, // alt
+                4, 5, 5, 6, 6, 7, 7, 4, // üst
+                0, 4, 1, 5, 2, 6, 3, 7, // dikey
+            ];
+            let mut verts = [0f32; 24 * 3];
+            for (i, &ci) in edges.iter().enumerate() {
+                verts[i * 3..i * 3 + 3].copy_from_slice(&corners[ci]);
+            }
+            self.queue
+                .write_buffer(&self.outline_buf, 0, bytemuck::cast_slice(&verts));
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("outline-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_pipeline(&self.outline_pipeline);
+            pass.set_bind_group(0, &self.uniform_opaque_bg, &[]);
+            pass.set_vertex_buffer(0, self.outline_buf.slice(..));
+            pass.draw(0..24, 0..1);
+        }
+        // 4) Gömülü HUD geçişi (splash + metin + hotbar + dokunmatik)
         {
             let sf = self.window.scale_factor();
             let isz = self.window.inner_size();
@@ -1433,10 +2051,16 @@ fn run_loop(
                             window.set_cursor_visible(false);
                             return;
                         }
-                        if btn_state == ElementState::Pressed && st.grabbed {
-                            match button {
-                                MouseButton::Left => st.break_block(),
-                                MouseButton::Right => st.place_block(),
+                        if st.grabbed {
+                            match (btn_state, button) {
+                                // Sol basılı tut = kırma (ilerleme update'te)
+                                (ElementState::Pressed, MouseButton::Left) => {
+                                    st.mouse_break = true;
+                                }
+                                (ElementState::Released, MouseButton::Left) => {
+                                    st.mouse_break = false;
+                                }
+                                (ElementState::Pressed, MouseButton::Right) => st.place_block(),
                                 _ => {}
                             }
                         }

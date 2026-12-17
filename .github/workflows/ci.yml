@@ -96,3 +96,103 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 .github/scripts/ci-report.py ndk.log gradle.log
+
+  android13-test:
+    name: android13 emulator test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.6"
+      - uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r26d
+      - name: cargo ndk (x86_64 — emulatör mimarisi)
+        shell: bash
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          set -o pipefail
+          cargo install cargo-ndk --locked
+          cargo ndk -t x86_64 -o android/app/src/main/jniLibs build --release --lib -p craftya-render 2>&1 | tee ndk-x86.log
+          ls -la android/app/src/main/jniLibs/x86_64/
+      - name: Gradle assembleDebug (x86_64 APK)
+        shell: bash
+        run: |
+          set -o pipefail
+          cd android
+          gradle assembleDebug --no-daemon 2>&1 | tee ../gradle-x86.log \
+            || gradle assembleDebug --no-daemon 2>&1 | tee -a ../gradle-x86.log
+      - name: Enable KVM (emulatör hızı)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android 13 (API 33) üzerinde aç + arayüzü test et
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            set -e
+            adb wait-for-device shell 'while [[ -z $(getprop sys.boot_completed) ]]; do sleep 1; done'
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb shell am start -n ai.craftya/android.app.NativeActivity
+            sleep 40
+            adb exec-out screencap -p > shot1_boot.png
+            # bakış: sağa sürükle (kamera dön)
+            adb shell input swipe 700 300 1000 340 400
+            sleep 1
+            # yürüme: joystick'i1.2 sn ileri tut
+            adb shell input swipe 250 700 250 560 1200
+            sleep 2
+            adb exec-out screencap -p > shot2_world.png
+            # BREAK:2 sn basılı tut → kırma ilerlemesi + blok kırılır
+            adb shell input swipe 1630 500 1630 500 2000
+            sleep 1
+            adb exec-out screencap -p > shot3_break.png
+            # JUMP: zıplama fizik testi
+            adb shell input tap 1630 700
+            sleep 1
+            adb exec-out screencap -p > shot4_jump.png
+            adb logcat -d 2>/dev/null | grep -i -E "craftya|panic|fatal" | tail -60 > logcat_tail.txt || true
+      - name: Ekran görüntüleri + log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: craftya-android13-test
+          path: |
+            shot1_boot.png
+            shot2_world.png
+            shot3_break.png
+            shot4_jump.png
+            logcat_tail.txt
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android13-failure-logs
+          path: |
+            ndk-x86.log
+            gradle-x86.log
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Report failure
+        if: failure()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/ci-report.py ndk-x86.log gradle-x86.log
