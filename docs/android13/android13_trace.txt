@@ -1,6 +1,6 @@
-2026-12-17T15:18:16Z waiting for Android 13 boot
-2026-12-17T15:18:16Z installing x86_64 APK
-2026-12-17T15:18:19Z launching NativeActivity
-2026-12-17T15:18:21Z Craftya process alive: 2261
-2026-12-17T15:18:23Z first rendered frame confirmed; capturing boot screen
-2026-12-17T15:18:46Z Android 13 app launch, first frame, touch controls, and screenshots passed
+2026-12-17T15:51:25Z waiting for Android 13 boot
+2026-12-17T15:51:26Z installing x86_64 APK
+2026-12-17T15:51:30Z launching NativeActivity
+2026-12-17T15:51:32Z Craftya process alive: 2851
+2026-12-17T15:51:35Z first rendered frame confirmed; capturing main menu
+2026-12-17T15:51:57Z Android 13 app launch, first frame, touch controls, and screenshots passed
