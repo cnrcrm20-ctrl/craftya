@@ -1,0 +1,4 @@
+// Kök build: AGP sürümü CI'daki Gradle 8.6 ile eşleşir.
+plugins {
+    id "com.android.application" version "8.4.2" apply false
+}

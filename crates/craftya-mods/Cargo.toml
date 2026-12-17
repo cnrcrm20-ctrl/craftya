@@ -1,0 +1,15 @@
+[package]
+name = "craftya-mods"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Fabric benzeri mod yükleyici: JAR metadata + native modlar, otomatik uyarlama"
+
+[dependencies]
+craftya-mod-api = { path = "../craftya-mod-api" }
+craftya-protocol = { path = "../craftya-protocol" }
+libloading = "0.8"
+
+[dev-dependencies]
+# Örnek modun .so'su testlerde dlopen edilir.
+hello-native-mod = { path = "../hello-native-mod" }

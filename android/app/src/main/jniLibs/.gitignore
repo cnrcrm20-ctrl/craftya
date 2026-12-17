@@ -1,0 +1,3 @@
+# cargo ndk çıktıları commit edilmez (CI üretir)
+*.so
+!.gitignore

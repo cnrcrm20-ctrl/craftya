@@ -1,0 +1,8 @@
+[package]
+name = "craftya-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# Bilinçli olarak boş: core, vanilla paritesi için external bağımlılıksız kalacak.

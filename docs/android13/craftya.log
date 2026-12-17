@@ -1,0 +1,26 @@
+=== craftya acilis logu ===
+[  0.000s] android_main başladı
+[  0.087s] asset çıkarma: 4745 dosya, 229 dizin (hata: 0)
+[  0.088s] event loop kuruluyor…
+[  0.088s] olay döngüsü — hazırlık içinde çalışacak (ANR yok)
+[  0.263s] asset çıkarma %1 (800 / 4745)
+[  0.471s] asset çıkarma %2 (1200 / 4745)
+[  0.574s] asset çıkarma %3 (1600 / 4745)
+[  0.575s] NativeActivity resumed — surface kullanılabilir
+[  0.614s] asset çıkarma %4 (2000 / 4745)
+[  0.708s] asset çıkarma %5 (2400 / 4745)
+[  0.802s] asset çıkarma %6 (3200 / 4745)
+[  0.847s] asset çıkarma %7 (3600 / 4745)
+[  0.870s] asset çıkarma %8 (4000 / 4745)
+[  0.906s] asset çıkarma %9 (4400 / 4745)
+[  0.945s] asset çıkarma %10 (4745 / 4745)
+[  0.946s] 4745 asset çıkarıldı → /data/user/0/ai.craftya/files/assets
+[  0.947s] çıkarma tamam — asset index
+[  1.107s] asset index: 4745 dosya
+[  1.109s] su şeridi: 32 kare
+[  1.251s] gpu adapter: SwiftShader Device (Subzero)
+[  1.278s] gpu device hazır
+[  2.497s] hud hazır — state kuruluyor
+[  2.498s] spawn: y=59.1
+[  2.498s] state hazır (gpu #1)
+[  2.507s] ilk kare çizildi ✓ (main menu)

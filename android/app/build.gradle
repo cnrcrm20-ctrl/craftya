@@ -1,0 +1,47 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "ai.craftya"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "ai.craftya"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "0.1.0"
+
+        ndk {
+            // arm64 cihazlar, x86_64 Android 13 CI emülatörü için.
+            abiFilters "arm64-v8a", "x86_64"
+        }
+    }
+
+    sourceSets {
+        main {
+            // cargo ndk çıktısı: jniLibs/arm64-v8a/libcraftya_render.so
+            jniLibs.srcDirs = ["src/main/jniLibs"]
+            // Oyun asset'leri (34 MB) — APK assets/ altına paketlenir
+            assets.srcDirs = ["../../assets"]
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+}

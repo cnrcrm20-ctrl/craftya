@@ -1,0 +1,203 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+  checks: write
+
+jobs:
+  test:
+    name: cargo test
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Asset manifest güncel mi
+        shell: bash
+        run: |
+          set -o pipefail
+          diff <(find assets -type f | sed 's|^assets/||' | sort) assets_manifest.txt
+      - name: Test workspace
+        shell: bash
+        run: |
+          set -o pipefail
+          # cdylib örnek modu dlopen testleri için önce derle
+          cargo build -p hello-native-mod 2>&1 | tee modbuild.log
+          cargo test --workspace 2>&1 | tee test.log
+      - name: Build release
+        if: success()
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo build --workspace --release 2>&1 | tee build.log
+      - name: Report failure
+        if: failure()
+        run: python3 .github/scripts/ci-report.py test.log build.log
+
+  android:
+    name: android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.6"
+      - uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r26d
+      - name: cargo ndk (arm64-v8a, release .so)
+        shell: bash
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          set -o pipefail
+          cargo install cargo-ndk --locked
+          cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --release --lib -p craftya-render 2>&1 | tee ndk.log
+          ls -la android/app/src/main/jniLibs/arm64-v8a/
+      - name: Gradle assembleDebug
+        shell: bash
+        run: |
+          set -o pipefail
+          cd android
+          # Maven flakiness'e karşı bir retry
+          gradle assembleDebug --no-daemon 2>&1 | tee ../gradle.log \
+            || gradle assembleDebug --no-daemon 2>&1 | tee -a ../gradle.log
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: craftya-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-failure-logs
+          path: |
+            ndk.log
+            gradle.log
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Report failure
+        if: failure()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/ci-report.py ndk.log gradle.log
+
+  android13-test:
+    name: android13 emulator test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # ekran görüntülerini docs/android13/ altına push eder
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.6"
+      - uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r26d
+      - name: cargo ndk (x86_64 — emulatör mimarisi)
+        shell: bash
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          set -o pipefail
+          cargo install cargo-ndk --locked
+          cargo ndk -t x86_64 -o android/app/src/main/jniLibs build --release --lib -p craftya-render 2>&1 | tee ndk-x86.log
+          ls -la android/app/src/main/jniLibs/x86_64/
+          test -s android/app/src/main/jniLibs/x86_64/libcraftya_render.so
+      - name: Gradle assembleDebug (x86_64 APK)
+        shell: bash
+        run: |
+          set -o pipefail
+          cd android
+          gradle assembleDebug --no-daemon 2>&1 | tee ../gradle-x86.log \
+            || gradle assembleDebug --no-daemon 2>&1 | tee -a ../gradle-x86.log
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -F 'lib/x86_64/libcraftya_render.so'
+      - name: Enable KVM (emulatör hızı)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android 13 (API 33) üzerinde aç + arayüzü test et
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          working-directory: ${{ github.workspace }}
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash .github/scripts/android13-test.sh
+      - name: Ekran görüntüleri + log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: craftya-android13-test
+          path: |
+            shot1_boot.png
+            shot_settings.png
+            shot2_world.png
+            shot3_break.png
+            shot4_jump.png
+            logcat_tail.txt
+            logcat_full.txt
+            craftya.log
+            activity_dump.txt
+            android13_trace.txt
+            pid_after.txt
+            android13_status.txt
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Ekran görüntülerini repoya kaydet
+        if: always() && github.event_name == 'push'
+        shell: bash
+        run: |
+          mkdir -p docs/android13
+          printf 'run=%s\nsha=%s\nevent=%s\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_EVENT_NAME" > docs/android13/ci_run.txt
+          cp -f shot*.png docs/android13/ 2>/dev/null || true
+          cp -f craftya.log logcat_full.txt logcat_tail.txt activity_dump.txt android13_trace.txt pid_after.txt android13_status.txt docs/android13/ 2>/dev/null || true
+          git config user.name "craftya-ci"
+          git config user.email "ci@craftya.invalid"
+          git add -f docs/android13
+          if ! git diff --cached --quiet; then
+            git commit -m "docs: Android13 emulatör test çıktıları [skip ci]"
+            git push origin HEAD:refs/heads/arena/efd3d5ea-craftya
+          fi
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android13-failure-logs
+          path: |
+            ndk-x86.log
+            gradle-x86.log
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Report failure
+        if: failure()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/ci-report.py ndk-x86.log gradle-x86.log
