@@ -1,70 +1,77 @@
-12-17 15:51:29.183   482   542 V BackupManagerService: [UserID:0] restoreAtInstall pkg=ai.craftya token=1 restoreSet=0
-12-17 15:51:30.622   947   947 D MediaPlayerList: Name of package changed: ai.craftya
-12-17 15:51:30.663   482   731 I SdkSandboxManager: No SDKs used. Skipping SDK data reconcilation for CallingInfo{mUid=10174, mPackageName='ai.craftya'}
-12-17 15:51:30.808   482  1744 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=ai.craftya/android.app.NativeActivity} from uid 2000
-12-17 15:51:30.815   947   947 D MediaPlayerList: Name of package changed: ai.craftya
-12-17 15:51:30.827   482  1494 W BackupTransportManager: Package ai.craftya enabled setting: 0
-12-17 15:51:30.879   482  2226 D CoreBackPreview: Window{4d087e u0 Splash Screen ai.craftya}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@64c5e2c, mPriority=0}
-12-17 15:51:31.084   482   542 I AppsFilter: interaction: PackageSetting{f70e48f ai.craftya/10174} -> PackageSetting{e4f131c com.google.android.youtube/10138} BLOCKED
-12-17 15:51:31.085   482   542 I AppsFilter: interaction: PackageSetting{f70e48f ai.craftya/10174} -> PackageSetting{325db25 com.google.android.googlequicksearchbox/10119} BLOCKED
-12-17 15:51:31.085   482   542 I AppsFilter: interaction: PackageSetting{f70e48f ai.craftya/10174} -> PackageSetting{381c4fa com.google.android.as/10117} BLOCKED
-12-17 15:51:31.085   482   542 I AppsFilter: interaction: PackageSetting{f70e48f ai.craftya/10174} -> PackageSetting{ba13aab com.google.android.setupwizard/10116} BLOCKED
-12-17 15:51:31.085   482   542 I AppsFilter: interaction: PackageSetting{f70e48f ai.craftya/10174} -> PackageSetting{ec84508 com.google.android.dialer/10111} BLOCKED
-12-17 15:51:31.085   482   542 I AppsFilter: interaction: PackageSetting{f70e48f ai.craftya/10174} -> PackageSetting{c7e04a1 com.google.android.contacts/10121} BLOCKED
-12-17 15:51:31.085   482   542 I AppsFilter: interaction: PackageSetting{f70e48f ai.craftya/10174} -> PackageSetting{c9736c6 com.google.android.apps.youtube.music/10130} BLOCKED
-12-17 15:51:31.085   482   542 I AppsFilter: interaction: PackageSetting{f70e48f ai.craftya/10174} -> PackageSetting{236d687 com.google.android.inputmethod.latin/10133} BLOCKED
-12-17 15:51:31.427  2851  2851 I ai.craftya: Late-enabling -Xcheck:jni
-12-17 15:51:31.429   482   520 I ActivityManager: Start proc 2851:ai.craftya/u0a174 for next-top-activity {ai.craftya/android.app.NativeActivity}
-12-17 15:51:31.500  2851  2851 I ai.craftya: Using CollectorTypeCC GC.
-12-17 15:51:31.500  2851  2851 W ai.craftya: Unexpected CPU variant for x86: x86_64.
-12-17 15:51:31.500  2851  2851 W ai.craftya: Known variants: atom, sandybridge, silvermont, kabylake, default
-12-17 15:51:31.561   980   980 D CarrierSvcBindHelper: onPackageAdded: ai.craftya
-12-17 15:51:31.687  2851  2851 D nativeloader: Configuring classloader-namespace for other apk . target_sdk_version=34, uses_libraries=, library_path=/data/app/~~Fqa8ScdddCu0_CIHhlrcqQ==/ai.craftya-UU3D45b8JUz3slSFDtMoaA==/lib/x86_64:/data/app/~~Fqa8ScdddCu0_CIHhlrcqQ==/ai.craftya-UU3D45b8JUz3slSFDtMoaA==/base.apk!/lib/x86_64, permitted_path=/data:/mnt/expand:/data/user/0/ai.craftya
-12-17 15:51:31.690  2851  2851 V GraphicsEnvironment: ANGLE Developer option for 'ai.craftya' set to: 'default'
-12-17 15:51:31.690  2851  2851 V GraphicsEnvironment: ANGLE GameManagerService for ai.craftya: false
-12-17 15:51:31.738  2851  2889 I RustStdoutStderr: craftya: android_main başladı
-12-17 15:51:31.758  2851  2889 I RustStdoutStderr: craftya: asset çıkarma: 4745 dosya, 229 dizin (hata: 0)
-12-17 15:51:31.758  2851  2889 I RustStdoutStderr: craftya: event loop kuruluyor…
-12-17 15:51:31.758  2851  2889 I RustStdoutStderr: craftya: olay döngüsü — hazırlık içinde çalışacak (ANR yok)
-12-17 15:51:31.846  2851  2889 I RustStdoutStderr: craftya: asset çıkarma %1 (800 / 4745)
-12-17 15:51:31.917   482  1368 D CoreBackPreview: Window{9146e27 u0 ai.craftya/android.app.NativeActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@a2eba7d, mPriority=0}
-12-17 15:51:31.923  2851  2889 I RustStdoutStderr: craftya: asset çıkarma %2 (1200 / 4745)
-12-17 15:51:31.990  2851  2889 I RustStdoutStderr: craftya: asset çıkarma %3 (1600 / 4745)
-12-17 15:51:31.990  2851  2889 I RustStdoutStderr: craftya: NativeActivity resumed — surface kullanılabilir
-12-17 15:51:32.029  2851  2889 I RustStdoutStderr: craftya: asset çıkarma %4 (2000 / 4745)
-12-17 15:51:32.075   482   508 W ziparchive: Unable to open '/data/app/~~Fqa8ScdddCu0_CIHhlrcqQ==/ai.craftya-UU3D45b8JUz3slSFDtMoaA==/base.dm': No such file or directory
-12-17 15:51:32.077   482   508 I ActivityTaskManager: Displayed ai.craftya/android.app.NativeActivity: +1s246ms
-12-17 15:51:32.126  2851  2889 I RustStdoutStderr: craftya: asset çıkarma %5 (2400 / 4745)
-12-17 15:51:32.135   482  2226 W InputManager-JNI: Input channel object '4d087e Splash Screen ai.craftya (client)' was disposed without first being removed with the input manager!
-12-17 15:51:32.243  2851  2889 I RustStdoutStderr: craftya: asset çıkarma %6 (3200 / 4745)
-12-17 15:51:32.282  2851  2889 I RustStdoutStderr: craftya: asset çıkarma %7 (3600 / 4745)
-12-17 15:51:32.326  2851  2889 I RustStdoutStderr: craftya: asset çıkarma %8 (4000 / 4745)
-12-17 15:51:32.366  2851  2889 I RustStdoutStderr: craftya: asset çıkarma %9 (4400 / 4745)
-12-17 15:51:32.423  2851  2889 I RustStdoutStderr: craftya: asset çıkarma %10 (4745 / 4745)
-12-17 15:51:32.423  2851  2889 I RustStdoutStderr: craftya: 4745 asset çıkarıldı → /data/user/0/ai.craftya/files/assets
-12-17 15:51:32.423  2851  2889 I RustStdoutStderr: craftya: çıkarma tamam — asset index
-12-17 15:51:32.527  2851  2889 I RustStdoutStderr: craftya: asset index: 4745 dosya
-12-17 15:51:32.528  2851  2889 I RustStdoutStderr: craftya: su şeridi: 32 kare
-12-17 15:51:32.617   980   980 D CarrierSvcBindHelper: onPackageModified: ai.craftya
-12-17 15:51:32.715  2851  2890 D vulkan  : searching for layers in '/data/app/~~Fqa8ScdddCu0_CIHhlrcqQ==/ai.craftya-UU3D45b8JUz3slSFDtMoaA==/lib/x86_64'
-12-17 15:51:32.716  2851  2890 D vulkan  : searching for layers in '/data/app/~~Fqa8ScdddCu0_CIHhlrcqQ==/ai.craftya-UU3D45b8JUz3slSFDtMoaA==/base.apk!/lib/x86_64'
-12-17 15:51:32.721  1899  1899 I GoogleInputMethodService: GoogleInputMethodService.onStartInput():1877 onStartInput(EditorInfo{inputType=0x0(NULL) imeOptions=0x0 privateImeOptions=null actionName=UNSPECIFIED actionLabel=null actionId=0 initialSelStart=-1 initialSelEnd=-1 initialCapsMode=0x0 hintText=null label=null packageName=ai.craftya fieldId=-1 fieldName=null extras=null}, false)
-12-17 15:51:32.838  2851  2889 I RustStdoutStderr: craftya: gpu adapter: SwiftShader Device (Subzero)
-12-17 15:51:32.849  2851  2889 I RustStdoutStderr: craftya: gpu device hazır
-12-17 15:51:33.567  2851  2889 I RustStdoutStderr: craftya: hud hazır — state kuruluyor
-12-17 15:51:33.623  2851  2889 I RustStdoutStderr: craftya: spawn: y=59.1
-12-17 15:51:33.626  2851  2889 I RustStdoutStderr: craftya: state hazır (gpu #1)
-12-17 15:51:33.630  2851  2889 I RustStdoutStderr: craftya: ilk kare çizildi ✓ (main menu)
-12-17 15:51:34.481   980   980 D ImsResolver: maybeAddedImsService, packageName: ai.craftya
-12-17 15:51:35.206   980   980 D ImsResolver: maybeAddedImsService, packageName: ai.craftya
-12-17 15:51:39.963  1493  1493 I AiAiEcho: EchoSearch: AppFetcherImpl is initialized with [19] apps [time=25, reason=ai.craftya is added]
-12-17 15:51:42.189   482   542 I AppsFilter: interaction: PackageSetting{f70e48f ai.craftya/10174} -> PackageSetting{83c0ea2 com.google.android.apps.messaging/10112} BLOCKED
-12-17 15:51:42.189   482   542 I AppsFilter: interaction: PackageSetting{f70e48f ai.craftya/10174} -> PackageSetting{153c733 com.google.android.gm/10144} BLOCKED
-12-17 15:51:42.189   482   542 I AppsFilter: interaction: PackageSetting{f70e48f ai.craftya/10174} -> PackageSetting{bcf8af0 com.google.android.partnersetup/10104} BLOCKED
-12-17 15:51:42.189   482   542 I AppsFilter: interaction: PackageSetting{f70e48f ai.craftya/10174} -> PackageSetting{9537869 com.google.android.cellbroadcastreceiver/10169} BLOCKED
-12-17 15:51:45.764  1262  1334 I BlockstoreStorage: Clearing Blockstore Data for package ai.craftya [CONTEXT service_id=258 ]
-12-17 15:51:47.541  1063  2337 I FontLog : Package ai.craftya has no metadata [CONTEXT service_id=132 ]
-12-17 15:51:52.972   482   542 I AppsFilter: interaction: PackageSetting{f70e48f ai.craftya/10174} -> PackageSetting{fe35bed com.google.android.googlequicksearchbox/10119} BLOCKED
-12-17 15:51:52.972   482   542 I AppsFilter: interaction: PackageSetting{f70e48f ai.craftya/10174} -> PackageSetting{1e8a22 com.google.android.apps.docs/10123} BLOCKED
-12-17 15:51:52.972   482   542 I AppsFilter: interaction: PackageSetting{f70e48f ai.craftya/10174} -> PackageSetting{3635cb3 com.google.android.settings.intelligence/10107} BLOCKED
-12-17 15:51:52.973   482   542 I AppsFilter: interaction: PackageSetting{f70e48f ai.craftya/10174} -> PackageSetting{cff3270 com.android.remoteprovisioner/10149} BLOCKED
+12-17 15:58:43.727   484   551 V BackupManagerService: [UserID:0] restoreAtInstall pkg=ai.craftya token=1 restoreSet=0
+12-17 15:58:43.833   484   752 I SdkSandboxManager: No SDKs used. Skipping SDK data reconcilation for CallingInfo{mUid=10174, mPackageName='ai.craftya'}
+12-17 15:58:43.877   973   973 D MediaPlayerList: Name of package changed: ai.craftya
+12-17 15:58:43.970   484  1643 I ActivityTaskManager: START u0 {flg=0x10000000 cmp=ai.craftya/android.app.NativeActivity} from uid 2000
+12-17 15:58:44.225   484  2016 D CoreBackPreview: Window{293d912 u0 Splash Screen ai.craftya}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@d52745e, mPriority=0}
+12-17 15:58:44.432  3319  3319 I ai.craftya: Late-enabling -Xcheck:jni
+12-17 15:58:44.442   484   529 I ActivityManager: Start proc 3319:ai.craftya/u0a174 for next-top-activity {ai.craftya/android.app.NativeActivity}
+12-17 15:58:44.519  3319  3319 I ai.craftya: Using CollectorTypeCC GC.
+12-17 15:58:44.520  3319  3319 W ai.craftya: Unexpected CPU variant for x86: x86_64.
+12-17 15:58:44.520  3319  3319 W ai.craftya: Known variants: atom, sandybridge, silvermont, kabylake, default
+12-17 15:58:44.620   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{b36290d com.google.android.youtube/10139} BLOCKED
+12-17 15:58:44.620   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{39fa0c2 com.google.android.googlequicksearchbox/10119} BLOCKED
+12-17 15:58:44.621   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{5febed3 com.google.android.apps.messaging/10112} BLOCKED
+12-17 15:58:44.621   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{5cdba10 com.google.android.as/10117} BLOCKED
+12-17 15:58:44.621   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{fa94909 com.google.android.gm/10144} BLOCKED
+12-17 15:58:44.621   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{54b070e com.google.android.contacts/10121} BLOCKED
+12-17 15:58:44.621   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{fec752f com.google.android.partnersetup/10104} BLOCKED
+12-17 15:58:44.624   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{4bc673c com.google.android.apps.youtube.music/10125} BLOCKED
+12-17 15:58:44.627   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{146cc5 com.google.android.cellbroadcastreceiver/10173} BLOCKED
+12-17 15:58:44.904  3319  3319 D nativeloader: Configuring classloader-namespace for other apk . target_sdk_version=34, uses_libraries=, library_path=/data/app/~~KFFg7-TCsdOJssunae8Qag==/ai.craftya-39jrT6GGhfB7R6oSMvJ0SQ==/lib/x86_64:/data/app/~~KFFg7-TCsdOJssunae8Qag==/ai.craftya-39jrT6GGhfB7R6oSMvJ0SQ==/base.apk!/lib/x86_64, permitted_path=/data:/mnt/expand:/data/user/0/ai.craftya
+12-17 15:58:44.923  3319  3319 V GraphicsEnvironment: ANGLE Developer option for 'ai.craftya' set to: 'default'
+12-17 15:58:44.925  3319  3319 V GraphicsEnvironment: ANGLE GameManagerService for ai.craftya: false
+12-17 15:58:44.947  1000  1000 D CarrierSvcBindHelper: onPackageAdded: ai.craftya
+12-17 15:58:45.350  3319  3397 I RustStdoutStderr: craftya: android_main başladı
+12-17 15:58:45.391  3319  3397 I RustStdoutStderr: craftya: asset çıkarma: 4745 dosya, 229 dizin (hata: 0)
+12-17 15:58:45.391  3319  3397 I RustStdoutStderr: craftya: event loop kuruluyor…
+12-17 15:58:45.392  3319  3397 I RustStdoutStderr: craftya: olay döngüsü — hazırlık içinde çalışacak (ANR yok)
+12-17 15:58:45.474  3319  3397 I RustStdoutStderr: craftya: asset çıkarma %1 (800 / 4745)
+12-17 15:58:45.547   484   891 D CoreBackPreview: Window{aa3ad3c u0 ai.craftya/android.app.NativeActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@f2c3c1a, mPriority=0}
+12-17 15:58:45.560  3319  3397 I RustStdoutStderr: craftya: asset çıkarma %2 (1200 / 4745)
+12-17 15:58:45.637  3319  3397 I RustStdoutStderr: craftya: asset çıkarma %3 (1600 / 4745)
+12-17 15:58:45.637  3319  3397 I RustStdoutStderr: craftya: NativeActivity resumed — surface kullanılabilir
+12-17 15:58:45.678   484   517 W ziparchive: Unable to open '/data/app/~~KFFg7-TCsdOJssunae8Qag==/ai.craftya-39jrT6GGhfB7R6oSMvJ0SQ==/base.dm': No such file or directory
+12-17 15:58:45.737   484  2407 D CoreBackPreview: Window{293d912 u0 Splash Screen ai.craftya EXITING}: Setting back callback null
+12-17 15:58:45.743   484  2418 W InputManager-JNI: Input channel object '293d912 Splash Screen ai.craftya (client)' was disposed without first being removed with the input manager!
+12-17 15:58:45.798  3319  3397 I RustStdoutStderr: craftya: asset çıkarma %4 (2000 / 4745)
+12-17 15:58:45.874   973   973 D MediaPlayerList: Name of package changed: ai.craftya
+12-17 15:58:45.897  3319  3397 I RustStdoutStderr: craftya: asset çıkarma %5 (2400 / 4745)
+12-17 15:58:45.997  1490  1490 I GoogleInputMethodService: GoogleInputMethodService.onStartInput():1877 onStartInput(EditorInfo{inputType=0x0(NULL) imeOptions=0x0 privateImeOptions=null actionName=UNSPECIFIED actionLabel=null actionId=0 initialSelStart=-1 initialSelEnd=-1 initialCapsMode=0x0 hintText=null label=null packageName=ai.craftya fieldId=-1 fieldName=null extras=null}, false)
+12-17 15:58:46.070   484   517 I ActivityTaskManager: Displayed ai.craftya/android.app.NativeActivity: +1s717ms
+12-17 15:58:46.109   484  1589 W BackupTransportManager: Package ai.craftya enabled setting: 0
+12-17 15:58:46.121  3319  3397 I RustStdoutStderr: craftya: asset çıkarma %6 (3200 / 4745)
+12-17 15:58:46.236  3319  3397 I RustStdoutStderr: craftya: asset çıkarma %7 (3600 / 4745)
+12-17 15:58:46.270  3319  3397 I RustStdoutStderr: craftya: asset çıkarma %8 (4000 / 4745)
+12-17 15:58:46.335  3319  3397 I RustStdoutStderr: craftya: asset çıkarma %9 (4400 / 4745)
+12-17 15:58:46.384  3319  3397 I RustStdoutStderr: craftya: asset çıkarma %10 (4745 / 4745)
+12-17 15:58:46.387  3319  3397 I RustStdoutStderr: craftya: 4745 asset çıkarıldı → /data/user/0/ai.craftya/files/assets
+12-17 15:58:46.387  3319  3397 I RustStdoutStderr: craftya: çıkarma tamam — asset index
+12-17 15:58:46.431  1000  1000 D ImsResolver: maybeAddedImsService, packageName: ai.craftya
+12-17 15:58:46.487  3319  3397 I RustStdoutStderr: craftya: asset index: 4745 dosya
+12-17 15:58:46.490  3319  3397 I RustStdoutStderr: craftya: su şeridi: 32 kare
+12-17 15:58:46.503  3319  3398 D vulkan  : searching for layers in '/data/app/~~KFFg7-TCsdOJssunae8Qag==/ai.craftya-39jrT6GGhfB7R6oSMvJ0SQ==/lib/x86_64'
+12-17 15:58:46.504  3319  3398 D vulkan  : searching for layers in '/data/app/~~KFFg7-TCsdOJssunae8Qag==/ai.craftya-39jrT6GGhfB7R6oSMvJ0SQ==/base.apk!/lib/x86_64'
+12-17 15:58:46.609  3319  3397 I RustStdoutStderr: craftya: gpu adapter: SwiftShader Device (Subzero)
+12-17 15:58:46.636  3319  3397 I RustStdoutStderr: craftya: gpu device hazır
+12-17 15:58:47.538  1000  1000 D CarrierSvcBindHelper: onPackageModified: ai.craftya
+12-17 15:58:48.077  3319  3397 I RustStdoutStderr: craftya: hud hazır — state kuruluyor
+12-17 15:58:48.078  3319  3397 I RustStdoutStderr: craftya: spawn: y=59.1
+12-17 15:58:48.078  3319  3397 I RustStdoutStderr: craftya: state hazır (gpu #1)
+12-17 15:58:48.087  3319  3397 I RustStdoutStderr: craftya: ilk kare çizildi ✓ (main menu)
+12-17 15:58:48.823  1000  1000 D ImsResolver: maybeAddedImsService, packageName: ai.craftya
+12-17 15:58:54.834   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{f0699fc com.google.android.gm/10144} BLOCKED
+12-17 15:58:54.834   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{da28885 com.android.remoteprovisioner/10151} BLOCKED
+12-17 15:58:59.661  1055  3429 I FontLog : Package ai.craftya has no metadata [CONTEXT service_id=132 ]
+12-17 15:58:59.666  1262  2884 I BlockstoreStorage: Clearing Blockstore Data for package ai.craftya [CONTEXT service_id=258 ]
+12-17 15:59:02.652  1588  1588 I AiAiEcho: EchoSearch: AppFetcherImpl is initialized with [19] apps [time=8, reason=ai.craftya is added]
+12-17 15:59:06.855   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{a5893d7 com.google.android.googlequicksearchbox/10119} BLOCKED
+12-17 15:59:06.855   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{40ca4c4 com.google.android.apps.messaging/10112} BLOCKED
+12-17 15:59:06.855   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{72e0fad com.google.android.settings.intelligence/10107} BLOCKED
+12-17 15:59:17.657   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{7d916cf com.google.android.youtube/10139} BLOCKED
+12-17 15:59:17.657   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{f7bf85c com.android.camera2/10142} BLOCKED
+12-17 15:59:17.657   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{9cf765 com.google.android.apps.docs/10123} BLOCKED
+12-17 15:59:17.657   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{1f21d14 com.google.android.apps.maps/10140} BLOCKED
+12-17 15:59:17.657   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{27bef82 com.google.android.calendar/10122} BLOCKED
+12-17 15:59:17.657   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{3544c3a com.android.remoteprovisioner/10151} BLOCKED
+12-17 15:59:18.180  3319  3339 I ai.craftya: Background concurrent copying GC freed 6783(455KB) AllocSpace objects, 1(20KB) LOS objects, 49% free, 1934KB/3869KB, paused 36us,6us total 515.766ms
+12-17 15:59:19.838   484   551 I AppsFilter: interaction: PackageSetting{e9c7a4 ai.craftya/10174} -> PackageSetting{225f7e8 com.google.android.apps.maps/10140} BLOCKED
