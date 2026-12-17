@@ -22,7 +22,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Window, WindowBuilder};
 
 use crate::camera::Camera;
-use crate::hud::{text_sprites, text_width, Hud, Rect, Sprite, Tex};
+use crate::hud::{text_sprites, text_width, Hud, Rect, RoundedRect, Sprite, Tex};
 use crate::mesh::{build_chunk_meshes, ChunkMeshes, Vertex};
 use crate::texture_map::{build_atlas, load_strip, uv_rect, Atlas, FaceClass, StripTexture};
 
@@ -494,32 +494,39 @@ fn contains(rect: Rect, x: f32, y: f32) -> bool {
     x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h
 }
 
-fn draw_rounded_rect(rects: &mut Vec<Rect>, rect: Rect, radius: f32, rgba: [f32; 4]) {
-    let steps = 64usize;
-    let radius = radius.min(rect.h * 0.5).min(rect.w * 0.5);
-    for band in 0..steps {
-        let t = ((band as f32 + 0.5) / steps as f32) * 2.0 - 1.0;
-        let cut = radius * (1.0 - (1.0 - t * t).max(0.0).sqrt());
-        rects.push(Rect {
-            x: rect.x + cut,
-            y: rect.y + rect.h * band as f32 / steps as f32,
-            w: (rect.w - cut * 2.0).max(0.0),
-            h: rect.h / steps as f32 + 0.5,
-            rgba,
-        });
-    }
+fn draw_rounded_rect(
+    rounded: &mut Vec<RoundedRect>,
+    rect: Rect,
+    radius: f32,
+    top: [f32; 4],
+    bottom: [f32; 4],
+) {
+    rounded.push(RoundedRect {
+        x: rect.x,
+        y: rect.y,
+        w: rect.w,
+        h: rect.h,
+        radius,
+        top,
+        bottom,
+    });
 }
 
 fn draw_menu_button(
-    rects: &mut Vec<Rect>,
+    rounded: &mut Vec<RoundedRect>,
     sprites: &mut Vec<Sprite>,
     rect: Rect,
     label: &str,
     primary: bool,
     hovered: bool,
 ) {
+    let border = if primary || hovered {
+        [0.48, 0.64, 0.98, 0.52]
+    } else {
+        [0.60, 0.69, 0.87, 0.20]
+    };
     draw_rounded_rect(
-        rects,
+        rounded,
         Rect {
             x: rect.x - 1.0,
             y: rect.y - 1.0,
@@ -527,42 +534,31 @@ fn draw_menu_button(
             h: rect.h + 2.0,
             rgba: [1.0; 4],
         },
-        12.0,
-        if primary || hovered {
-            [0.48, 0.64, 0.98, 0.48]
-        } else {
-            [0.60, 0.69, 0.87, 0.17]
-        },
+        (rect.h * 0.25).min(16.0),
+        border,
+        border,
     );
-    let radius = (rect.h * 0.23).min(14.0);
-    let steps = 8usize;
-    for band in 0..steps {
-        let t = band as f32 / (steps - 1) as f32;
-        let (top, bottom) = if primary {
-            ([0.20, 0.34, 0.64], [0.11, 0.19, 0.39])
-        } else if hovered {
-            ([0.19, 0.23, 0.34], [0.11, 0.14, 0.23])
-        } else {
-            ([0.105, 0.125, 0.18], [0.07, 0.085, 0.13])
-        };
-        let mix = |a: f32, b: f32| a + (b - a) * t;
-        let edge_t = ((band as f32 + 0.5) / steps as f32) * 2.0 - 1.0;
-        let cut = radius * (1.0 - (1.0 - edge_t * edge_t).max(0.0).sqrt());
-        rects.push(Rect {
-            x: rect.x + cut,
-            y: rect.y + rect.h * band as f32 / steps as f32,
-            w: (rect.w - 2.0 * cut).max(0.0),
-            h: rect.h / steps as f32 + 1.0,
-            rgba: [mix(top[0], bottom[0]), mix(top[1], bottom[1]), mix(top[2], bottom[2]), 0.96],
-        });
-    }
-    rects.push(Rect {
-        x: rect.x + 12.0,
-        y: rect.y + 2.0,
-        w: (rect.w - 24.0).max(1.0),
-        h: 1.0,
-        rgba: [0.88, 0.93, 1.0, 0.24],
-    });
+    let (top, bottom) = if primary {
+        ([0.20, 0.34, 0.64, 0.98], [0.11, 0.19, 0.39, 0.98])
+    } else if hovered {
+        ([0.19, 0.23, 0.34, 0.98], [0.11, 0.14, 0.23, 0.98])
+    } else {
+        ([0.045, 0.060, 0.095, 0.96], [0.025, 0.035, 0.060, 0.96])
+    };
+    draw_rounded_rect(rounded, rect, (rect.h * 0.23).min(14.0), top, bottom);
+    draw_rounded_rect(
+        rounded,
+        Rect {
+            x: rect.x + 12.0,
+            y: rect.y + 2.0,
+            w: (rect.w - 24.0).max(1.0),
+            h: 1.5,
+            rgba: [1.0; 4],
+        },
+        0.75,
+        [0.88, 0.93, 1.0, 0.20],
+        [0.88, 0.93, 1.0, 0.20],
+    );
     let size = (rect.h * 0.31)
         .clamp(15.0, 22.0)
         .min(((rect.w - 20.0).max(1.0)) / label.chars().count().max(1) as f32)
@@ -1109,10 +1105,10 @@ impl State {
         }
     }
 
-    fn build_menu_hud(&self, w: f32, h: f32) -> (Vec<Rect>, Vec<Sprite>) {
-        let mut rects = Vec::with_capacity(64);
+    fn build_menu_hud(&self, w: f32, h: f32) -> (Vec<Rect>, Vec<RoundedRect>, Vec<Sprite>) {
+        let mut rects = Vec::with_capacity(8);
+        let mut rounded = Vec::with_capacity(20);
         let mut sprites = Vec::with_capacity(96);
-        // Deep ink base with a stepped, low-contrast blue-violet light wash.
         rects.push(Rect {
             x: 0.0,
             y: 0.0,
@@ -1120,22 +1116,25 @@ impl State {
             h,
             rgba: [0.006, 0.008, 0.015, 1.0],
         });
-        let bands = 64usize;
-        for i in 0..bands {
-            let t = i as f32 / bands as f32;
-            let band_w = w * 0.70 / bands as f32 + 1.0;
-            rects.push(Rect {
-                x: i as f32 * w * 0.70 / bands as f32,
-                y: 0.0,
-                w: band_w,
-                h,
-                rgba: [0.05, 0.09, 0.18, 0.10 * (1.0 - t)],
-            });
-        }
-        // Glass surface: subtle edge, shadow, and translucent interior.
+        // Quiet indigo glass glow behind the brand; no tiled bands or scanlines.
+        draw_rounded_rect(
+            &mut rounded,
+            Rect {
+                x: w * 0.015,
+                y: h * 0.17,
+                w: (w * 0.52).min(760.0),
+                h: h * 0.66,
+                rgba: [1.0; 4],
+            },
+            h * 0.32,
+            [0.035, 0.075, 0.18, 0.16],
+            [0.018, 0.030, 0.080, 0.08],
+        );
+
+        // Rounded glass surface: edge, shadow, and dark translucent interior.
         let panel = menu_panel(w, h);
         draw_rounded_rect(
-            &mut rects,
+            &mut rounded,
             Rect {
                 x: panel.x + 7.0,
                 y: panel.y + 9.0,
@@ -1144,16 +1143,18 @@ impl State {
                 rgba: [1.0; 4],
             },
             24.0,
-            [0.0, 0.0, 0.0, 0.22],
+            [0.0, 0.0, 0.0, 0.24],
+            [0.0, 0.0, 0.0, 0.24],
         );
         draw_rounded_rect(
-            &mut rects,
+            &mut rounded,
             panel,
             24.0,
-            [0.56, 0.68, 0.92, 0.15],
+            [0.30, 0.39, 0.60, 0.27],
+            [0.18, 0.24, 0.40, 0.20],
         );
         draw_rounded_rect(
-            &mut rects,
+            &mut rounded,
             Rect {
                 x: panel.x + 1.0,
                 y: panel.y + 1.0,
@@ -1162,15 +1163,22 @@ impl State {
                 rgba: [1.0; 4],
             },
             23.0,
-            [0.012, 0.016, 0.030, 0.96],
+            [0.012, 0.016, 0.030, 0.94],
+            [0.009, 0.012, 0.024, 0.96],
         );
-        rects.push(Rect {
-            x: panel.x + 18.0,
-            y: panel.y + 1.0,
-            w: (panel.w - 36.0).max(1.0),
-            h: 1.0,
-            rgba: [0.72, 0.81, 1.0, 0.22],
-        });
+        draw_rounded_rect(
+            &mut rounded,
+            Rect {
+                x: panel.x + 22.0,
+                y: panel.y + 1.5,
+                w: (panel.w - 44.0).max(1.0),
+                h: 1.5,
+                rgba: [1.0; 4],
+            },
+            0.75,
+            [0.78, 0.86, 1.0, 0.30],
+            [0.78, 0.86, 1.0, 0.30],
+        );
 
         let left_width = (panel.x - w * 0.16).max(80.0);
         let logo_size = (h * 0.12)
@@ -1240,7 +1248,7 @@ impl State {
                 for (index, label) in ["Tek Oyuncu", "Cok Oyunculu", "Ayarlar"].iter().enumerate() {
                     let rect = menu_button_rect(w, h, index);
                     draw_menu_button(
-                        &mut rects,
+                        &mut rounded,
                         &mut sprites,
                         rect,
                         label,
@@ -1249,7 +1257,7 @@ impl State {
                     );
                 }
                 text_sprites(
-                    "JAVA EDITION STYLE  /  LOCAL PLAY",
+                    "LOCAL PLAY  /  BUILD YOUR WAY",
                     panel.x + 28.0,
                     panel.y + panel.h - 32.0,
                     11.0,
@@ -1270,7 +1278,7 @@ impl State {
                 );
                 let rect = menu_back_rect(w, h);
                 draw_menu_button(
-                    &mut rects,
+                    &mut rounded,
                     &mut sprites,
                     rect,
                     "Back",
@@ -1298,27 +1306,45 @@ impl State {
                     [0.79, 0.85, 0.97, 1.0],
                     &mut sprites,
                 );
-                rects.push(Rect {
-                    x: slider.x,
-                    y: slider.y,
-                    w: slider.w,
-                    h: slider.h,
-                    rgba: [0.10, 0.13, 0.20, 1.0],
-                });
-                rects.push(Rect {
-                    x: slider.x,
-                    y: slider.y,
-                    w: slider.w * value,
-                    h: slider.h,
-                    rgba: [0.32, 0.49, 0.84, 0.96],
-                });
-                rects.push(Rect {
-                    x: slider.x + slider.w * value - 7.0,
-                    y: slider.y - 5.0,
-                    w: 14.0,
-                    h: 24.0,
-                    rgba: [0.80, 0.88, 1.0, 1.0],
-                });
+                draw_rounded_rect(
+                    &mut rounded,
+                    Rect {
+                        x: slider.x,
+                        y: slider.y,
+                        w: slider.w,
+                        h: slider.h,
+                        rgba: [1.0; 4],
+                    },
+                    7.0,
+                    [0.10, 0.13, 0.20, 1.0],
+                    [0.10, 0.13, 0.20, 1.0],
+                );
+                draw_rounded_rect(
+                    &mut rounded,
+                    Rect {
+                        x: slider.x,
+                        y: slider.y,
+                        w: slider.w * value,
+                        h: slider.h,
+                        rgba: [1.0; 4],
+                    },
+                    7.0,
+                    [0.32, 0.49, 0.84, 0.96],
+                    [0.24, 0.35, 0.64, 0.96],
+                );
+                draw_rounded_rect(
+                    &mut rounded,
+                    Rect {
+                        x: slider.x + slider.w * value - 7.0,
+                        y: slider.y - 5.0,
+                        w: 14.0,
+                        h: 24.0,
+                        rgba: [1.0; 4],
+                    },
+                    7.0,
+                    [0.80, 0.88, 1.0, 1.0],
+                    [0.64, 0.72, 0.88, 1.0],
+                );
                 text_sprites(
                     "DRAG OR TAP TO ADJUST",
                     slider.x,
@@ -1329,7 +1355,7 @@ impl State {
                 );
                 let rect = menu_back_rect(w, h);
                 draw_menu_button(
-                    &mut rects,
+                    &mut rounded,
                     &mut sprites,
                     rect,
                     "Back",
@@ -1339,7 +1365,7 @@ impl State {
             }
             AppScreen::Game => {}
         }
-        (rects, sprites)
+        (rects, rounded, sprites)
     }
 
     /// Dokunmatik olay → mantıksal koordinat + bölge eşlemesi (M8b).
@@ -1874,7 +1900,7 @@ impl State {
 
     /// Gömülü HUD öğelerini kur (M8c): splash, durum metni, hotbar,
     /// dokunmatik joystick + butonlar. Mantıksal piksel, sol-üst köken.
-    fn build_hud(&self) -> (Vec<Rect>, Vec<Sprite>) {
+    fn build_hud(&self) -> (Vec<Rect>, Vec<RoundedRect>, Vec<Sprite>) {
         let scale = self.window.scale_factor() as f32;
         let size = self.window.inner_size();
         let w = size.width as f32 / scale;
@@ -2209,7 +2235,7 @@ impl State {
             );
         }
 
-        (rects, sprites)
+        (rects, Vec::new(), sprites)
     }
 
     fn render(&mut self) -> Result<(), String> {
@@ -2260,9 +2286,17 @@ impl State {
                 isz.width as f32 / sf as f32,
                 isz.height as f32 / sf as f32,
             );
-            let (rects, sprites) = self.build_hud();
-            self.hud
-                .render(&mut encoder, &view, &self.queue, lw, lh, &rects, &sprites);
+            let (rects, rounded, sprites) = self.build_hud();
+            self.hud.render(
+                &mut encoder,
+                &view,
+                &self.queue,
+                lw,
+                lh,
+                &rects,
+                &rounded,
+                &sprites,
+            );
             self.queue.submit(Some(encoder.finish()));
             frame.present();
             if !self.logged_first_frame {
@@ -2455,9 +2489,17 @@ impl State {
                 isz.width as f32 / sf as f32,
                 isz.height as f32 / sf as f32,
             );
-            let (hud_rects, hud_sprites) = self.build_hud();
-            self.hud
-                .render(&mut encoder, &view, &self.queue, lw, lh, &hud_rects, &hud_sprites);
+            let (hud_rects, hud_rounded, hud_sprites) = self.build_hud();
+            self.hud.render(
+                &mut encoder,
+                &view,
+                &self.queue,
+                lw,
+                lh,
+                &hud_rects,
+                &hud_rounded,
+                &hud_sprites,
+            );
         }
         self.queue.submit(Some(encoder.finish()));
         frame.present();

@@ -14,6 +14,18 @@ pub struct Rect {
     pub rgba: [f32; 4],
 }
 
+/// Anti-aliased rounded panel/button with a simple vertical color blend.
+#[derive(Clone, Copy, Debug)]
+pub struct RoundedRect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub radius: f32,
+    pub top: [f32; 4],
+    pub bottom: [f32; 4],
+}
+
 /// Sprite dokusu.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tex {
@@ -43,15 +55,41 @@ pub struct Sprite {
 }
 
 const RECT_SHADER: &str = r#"
-struct VsIn { @location(0) pos: vec2<f32>, @location(1) color: vec4<f32> };
-struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) color: vec4<f32> };
+struct VsIn {
+    @location(0) pos: vec2<f32>,
+    @location(1) local: vec2<f32>,
+    @location(2) size: vec2<f32>,
+    @location(3) radius: f32,
+    @location(4) color_top: vec4<f32>,
+    @location(5) color_bottom: vec4<f32>,
+};
+struct VsOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) local: vec2<f32>,
+    @location(1) size: vec2<f32>,
+    @location(2) radius: f32,
+    @location(3) color_top: vec4<f32>,
+    @location(4) color_bottom: vec4<f32>,
+};
 @vertex fn vs(in: VsIn) -> VsOut {
     var o: VsOut;
     o.clip = vec4<f32>(in.pos, 0.0, 1.0);
-    o.color = in.color;
+    o.local = in.local;
+    o.size = in.size;
+    o.radius = in.radius;
+    o.color_top = in.color_top;
+    o.color_bottom = in.color_bottom;
     return o;
 }
-@fragment fn fs(in: VsOut) -> @location(0) vec4<f32> { return in.color; }
+@fragment fn fs(in: VsOut) -> @location(0) vec4<f32> {
+    let half_size = in.size * 0.5;
+    let q = abs(in.local - half_size) - (half_size - vec2<f32>(in.radius));
+    let sdf = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - in.radius;
+    let aa = max(fwidth(sdf), 0.001);
+    let coverage = 1.0 - smoothstep(-aa, aa, sdf);
+    let color = mix(in.color_top, in.color_bottom, clamp(in.local.y / max(in.size.y, 1.0), 0.0, 1.0));
+    return vec4<f32>(color.rgb, color.a * coverage);
+}
 "#;
 
 const SPRITE_SHADER: &str = r#"
@@ -300,9 +338,16 @@ impl Hud {
                 module: &rect_shader,
                 entry_point: "vs",
                 buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: 24, // vec2 + vec4
+                    array_stride: 60, // pos2 + local2 + size2 + radius + colors2x4
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x4],
+                    attributes: &wgpu::vertex_attr_array![
+                        0 => Float32x2,
+                        1 => Float32x2,
+                        2 => Float32x2,
+                        3 => Float32,
+                        4 => Float32x4,
+                        5 => Float32x4
+                    ],
                 }],
             },
             fragment: Some(wgpu::FragmentState {
@@ -347,7 +392,7 @@ impl Hud {
 
         let rect_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("hud-rect-buf"),
-            size: (MAX_RECTS * 6 * 24) as u64,
+            size: (MAX_RECTS * 6 * 60) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -388,30 +433,58 @@ impl Hud {
         vw: f32,
         vh: f32,
         rects: &[Rect],
+        rounded: &[RoundedRect],
         sprites: &[Sprite],
     ) {
-        if rects.is_empty() && sprites.is_empty() {
+        if rects.is_empty() && rounded.is_empty() && sprites.is_empty() {
             return;
         }
         // NDC'ye çevir: x' = x/vw*2-1, y' = 1-y/vh*2
-        let mut rdata: Vec<f32> = Vec::with_capacity(rects.len() * 6 * 6);
+        let rect_count = rects.len().min(MAX_RECTS);
+        let rounded_count = rounded.len().min(MAX_RECTS - rect_count);
+        let shape_count = rect_count + rounded_count;
+        let mut rdata: Vec<f32> = Vec::with_capacity(shape_count * 6 * 15);
         let ndc = |x: f32, y: f32| -> (f32, f32) {
             (x / vw * 2.0 - 1.0, 1.0 - y / vh * 2.0)
         };
-        for r in rects.iter().take(MAX_RECTS) {
-            let (x0, y0) = ndc(r.x, r.y);
-            let (x1, y1) = ndc(r.x + r.w, r.y + r.h);
-            // iki üçgen: (x0,y0)-(x1,y0)-(x0,y1) / (x1,y0)-(x1,y1)-(x0,y1)
-            for (px, py) in [
-                (x0, y0),
-                (x1, y0),
-                (x0, y1),
-                (x1, y0),
-                (x1, y1),
-                (x0, y1),
-            ] {
-                rdata.extend_from_slice(&[px, py]);
+        let corners = [
+            (0.0, 0.0),
+            (1.0, 0.0),
+            (0.0, 1.0),
+            (1.0, 0.0),
+            (1.0, 1.0),
+            (0.0, 1.0),
+        ];
+        for r in rects.iter().take(rect_count) {
+            for (u, v) in corners {
+                let (px, py) = ndc(r.x + r.w * u, r.y + r.h * v);
+                rdata.extend_from_slice(&[
+                    px,
+                    py,
+                    r.w * u,
+                    r.h * v,
+                    r.w,
+                    r.h,
+                    0.0,
+                ]);
                 rdata.extend_from_slice(&r.rgba);
+                rdata.extend_from_slice(&r.rgba);
+            }
+        }
+        for r in rounded.iter().take(rounded_count) {
+            for (u, v) in corners {
+                let (px, py) = ndc(r.x + r.w * u, r.y + r.h * v);
+                rdata.extend_from_slice(&[
+                    px,
+                    py,
+                    r.w * u,
+                    r.h * v,
+                    r.w,
+                    r.h,
+                    r.radius.min(r.w * 0.5).min(r.h * 0.5),
+                ]);
+                rdata.extend_from_slice(&r.top);
+                rdata.extend_from_slice(&r.bottom);
             }
         }
         if !rdata.is_empty() {
@@ -468,7 +541,7 @@ impl Hud {
         if !rdata.is_empty() {
             pass.set_pipeline(&self.rect_pipeline);
             pass.set_vertex_buffer(0, self.rect_buf.slice(..));
-            pass.draw(0..(rects.len().min(MAX_RECTS) * 6) as u32, 0..1);
+            pass.draw(0..(shape_count * 6) as u32, 0..1);
         }
         if !sdata.is_empty() {
             pass.set_pipeline(&self.sprite_pipeline);
