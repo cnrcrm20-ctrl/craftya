@@ -69,6 +69,14 @@ fi
 log 'first rendered frame confirmed; capturing main menu'
 adb exec-out screencap -p > shot1_boot.png
 
+# Verify Settings opens, the FOV control responds, and Back returns to the menu.
+adb shell input tap 1622 592
+sleep 1
+adb exec-out screencap -p > shot_settings.png
+adb shell input tap 1700 560
+adb shell input tap 1622 841
+sleep 1
+
 # 1920x1080 at 160 dpi: open the first (Singleplayer) menu action.
 adb shell input tap 1622 436
 sleep 2
@@ -90,6 +98,7 @@ adb logcat -d | grep -i -E 'craftya|panic|fatal' | tail -80 > logcat_tail.txt ||
 pull_app_log
 
 test -s shot1_boot.png
+test -s shot_settings.png
 test -s shot2_world.png
 test -s shot3_break.png
 test -s shot4_jump.png

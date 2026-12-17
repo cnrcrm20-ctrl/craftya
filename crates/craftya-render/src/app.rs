@@ -1226,9 +1226,9 @@ impl State {
         );
 
         let title = match self.screen {
-            AppScreen::MainMenu => "PLAY",
-            AppScreen::Multiplayer => "MULTIPLAYER",
-            AppScreen::Settings => "SETTINGS",
+            AppScreen::MainMenu => "OYNA",
+            AppScreen::Multiplayer => "COK OYUNCULU",
+            AppScreen::Settings => "AYARLAR",
             AppScreen::Game => "",
         };
         let title_size = (panel.h * 0.055)
@@ -1257,7 +1257,7 @@ impl State {
                     );
                 }
                 text_sprites(
-                    "LOCAL PLAY  /  BUILD YOUR WAY",
+                    "YEREL DUNYA  /  KENDI YOLUNU CIZ",
                     panel.x + 28.0,
                     panel.y + panel.h - 32.0,
                     11.0,
@@ -1266,7 +1266,7 @@ impl State {
                 );
             }
             AppScreen::Multiplayer => {
-                let message = "SERVER PLAY IS NOT AVAILABLE YET";
+                let message = "COK OYUNCULU HAZIR DEGIL";
                 let message_size = (panel.w - 56.0).max(1.0) / message.len() as f32;
                 text_sprites(
                     message,
@@ -1281,7 +1281,7 @@ impl State {
                     &mut rounded,
                     &mut sprites,
                     rect,
-                    "Back",
+                    "Geri",
                     false,
                     contains(rect, self.cursor_pos.0 as f32, self.cursor_pos.1 as f32),
                 );
@@ -1290,7 +1290,7 @@ impl State {
                 let slider = menu_slider_rect(w, h);
                 let value = ((self.camera.fov_deg - 70.0) / 40.0).clamp(0.0, 1.0);
                 text_sprites(
-                    "FIELD OF VIEW",
+                    "GORUS ACISI",
                     slider.x,
                     slider.y - 35.0,
                     14.0,
@@ -1346,7 +1346,7 @@ impl State {
                     [0.64, 0.72, 0.88, 1.0],
                 );
                 text_sprites(
-                    "DRAG OR TAP TO ADJUST",
+                    "DOKUN VEYA TIKLA",
                     slider.x,
                     slider.y + 30.0,
                     11.0,
@@ -1358,7 +1358,7 @@ impl State {
                     &mut rounded,
                     &mut sprites,
                     rect,
-                    "Back",
+                    "Geri",
                     false,
                     contains(rect, self.cursor_pos.0 as f32, self.cursor_pos.1 as f32),
                 );

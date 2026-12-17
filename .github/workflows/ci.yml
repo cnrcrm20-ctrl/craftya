@@ -158,6 +158,7 @@ jobs:
           name: craftya-android13-test
           path: |
             shot1_boot.png
+            shot_settings.png
             shot2_world.png
             shot3_break.png
             shot4_jump.png
