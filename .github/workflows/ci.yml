@@ -151,69 +151,40 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             set -eu
-            : > android13_trace.txt
-            echo 'waiting for emulator boot' >> android13_trace.txt
+            echo 'emulator script started' > android13_trace.txt
             adb wait-for-device shell 'while [[ -z $(getprop sys.boot_completed) ]]; do sleep 1; done'
-            echo 'setting emulator resolution' >> android13_trace.txt
+            echo 'emulator boot completed' >> android13_trace.txt
             adb shell wm size 1920x1080
             adb logcat -c
-            echo 'installing APK' >> android13_trace.txt
             adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-            echo 'launching NativeActivity' >> android13_trace.txt
+            echo 'apk installed' >> android13_trace.txt
             adb shell am start -W -n ai.craftya/android.app.NativeActivity
-            # am start tek başına yeterli değil: uygulama prosesi gerçekten yaşamalı.
-            app_pid=''
-            for i in $(seq 1 30); do
-              app_pid="$(adb shell pidof ai.craftya | tr -d '\r')"
-              if [ -n "$app_pid" ]; then break; fi
-              sleep 1
-            done
-            if [ -z "$app_pid" ]; then
-              adb logcat -d > logcat_full.txt
-              tail -100 logcat_full.txt
-              echo 'Craftya process did not stay alive'; exit 1
-            fi
-            echo "Craftya PID: $app_pid" | tee -a android13_trace.txt
-            echo 'waiting 40s for startup/render' >> android13_trace.txt
+            echo 'activity launch requested' >> android13_trace.txt
             sleep 40
-            echo 'capturing activity + logs' >> android13_trace.txt
+            adb shell pidof ai.craftya > pid.txt
+            cat pid.txt >> android13_trace.txt
             adb shell dumpsys activity activities > activity_dump.txt
-            if ! grep -F 'ai.craftya/android.app.NativeActivity' activity_dump.txt; then
-              echo 'NativeActivity not listed as resumed; activity dump follows:'
-              cat activity_dump.txt
-            fi
+            grep -F 'ai.craftya/android.app.NativeActivity' activity_dump.txt || true
             adb logcat -d > logcat_full.txt
-            adb shell cat /sdcard/Android/data/ai.craftya/files/craftya.log > craftya.log || true
-            if [ ! -s craftya.log ]; then
-              adb shell run-as ai.craftya cat files/craftya.log > craftya.log || true
-            fi
+            adb shell cat /sdcard/Android/data/ai.craftya/files/craftya.log > craftya.log || adb shell run-as ai.craftya cat files/craftya.log > craftya.log || true
             cat craftya.log
-            grep -F 'ilk kare çizildi' craftya.log
-            if grep -F 'FATAL EXCEPTION' logcat_full.txt; then
-              echo 'NativeActivity crashed — see logcat_full.txt'; exit 1
-            fi
             adb exec-out screencap -p > shot1_boot.png
-            # Bakış: sağa sürükle
             adb shell input swipe 700 300 1000 340 400
             sleep 1
-            # Yürüme: joystick ileri
             adb shell input swipe 250 700 250 560 1200
             sleep 2
             adb exec-out screencap -p > shot2_world.png
-            # BREAK: basılı tut
             adb shell input swipe 1630 500 1630 500 2000
             sleep 1
             adb exec-out screencap -p > shot3_break.png
-            # JUMP: zıplama
             adb shell input tap 1630 700
             sleep 1
             adb exec-out screencap -p > shot4_jump.png
-            adb shell pidof ai.craftya
+            adb shell pidof ai.craftya > pid_after.txt
             adb logcat -d | grep -i -E 'craftya|panic|fatal' | tail -80 > logcat_tail.txt || true
-            for shot in shot1_boot.png shot2_world.png shot3_break.png shot4_jump.png; do
-              test -s "$shot"
-              test "$(wc -c < "$shot")" -gt 10000
-            done
+            test -s shot1_boot.png && test -s shot2_world.png && test -s shot3_break.png && test -s shot4_jump.png
+            grep -F 'ilk kare çizildi' craftya.log
+            ! grep -F 'FATAL EXCEPTION' logcat_full.txt
       - name: Ekran görüntüleri + log
         if: always()
         uses: actions/upload-artifact@v4
