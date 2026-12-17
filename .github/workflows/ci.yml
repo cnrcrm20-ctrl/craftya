@@ -150,42 +150,7 @@ jobs:
           working-directory: ${{ github.workspace }}
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            set -eu
-            echo 'emulator script started' > android13_trace.txt
-            adb wait-for-device shell 'while [[ -z $(getprop sys.boot_completed) ]]; do sleep 1; done'
-            echo 'emulator boot completed' >> android13_trace.txt
-            adb shell wm size 1920x1080
-            adb logcat -c
-            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-            echo 'apk installed' >> android13_trace.txt
-            adb shell am start -W -n ai.craftya/android.app.NativeActivity
-            echo 'activity launch requested' >> android13_trace.txt
-            sleep 40
-            adb shell pidof ai.craftya > pid.txt
-            cat pid.txt >> android13_trace.txt
-            adb shell dumpsys activity activities > activity_dump.txt
-            grep -F 'ai.craftya/android.app.NativeActivity' activity_dump.txt || true
-            adb logcat -d > logcat_full.txt
-            adb shell cat /sdcard/Android/data/ai.craftya/files/craftya.log > craftya.log || adb shell run-as ai.craftya cat files/craftya.log > craftya.log || true
-            cat craftya.log
-            adb exec-out screencap -p > shot1_boot.png
-            adb shell input swipe 700 300 1000 340 400
-            sleep 1
-            adb shell input swipe 250 700 250 560 1200
-            sleep 2
-            adb exec-out screencap -p > shot2_world.png
-            adb shell input swipe 1630 500 1630 500 2000
-            sleep 1
-            adb exec-out screencap -p > shot3_break.png
-            adb shell input tap 1630 700
-            sleep 1
-            adb exec-out screencap -p > shot4_jump.png
-            adb shell pidof ai.craftya > pid_after.txt
-            adb logcat -d | grep -i -E 'craftya|panic|fatal' | tail -80 > logcat_tail.txt || true
-            test -s shot1_boot.png && test -s shot2_world.png && test -s shot3_break.png && test -s shot4_jump.png
-            grep -F 'ilk kare çizildi' craftya.log
-            ! grep -F 'FATAL EXCEPTION' logcat_full.txt
+          script: bash .github/scripts/android13-test.sh
       - name: Ekran görüntüleri + log
         if: always()
         uses: actions/upload-artifact@v4
@@ -201,16 +166,17 @@ jobs:
             craftya.log
             activity_dump.txt
             android13_trace.txt
+            pid_after.txt
           if-no-files-found: ignore
           retention-days: 7
       - name: Ekran görüntülerini repoya kaydet
         if: always() && github.event_name == 'push'
         shell: bash
         run: |
-          if ls shot*.png craftya.log logcat_full.txt activity_dump.txt android13_trace.txt >/dev/null 2>&1; then
+          if ls shot*.png craftya.log logcat_full.txt activity_dump.txt android13_trace.txt pid_after.txt >/dev/null 2>&1; then
             mkdir -p docs/android13
             cp -f shot*.png docs/android13/ 2>/dev/null || true
-            cp -f craftya.log logcat_full.txt logcat_tail.txt activity_dump.txt android13_trace.txt docs/android13/ 2>/dev/null || true
+            cp -f craftya.log logcat_full.txt logcat_tail.txt activity_dump.txt android13_trace.txt pid_after.txt docs/android13/ 2>/dev/null || true
             git config user.name "craftya-ci"
             git config user.email "ci@craftya.invalid"
             git add -f docs/android13
