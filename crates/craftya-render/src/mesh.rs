@@ -4,7 +4,7 @@
 //! M5b: Mesh'ler OPACİT ve SU olarak ayrılır — su kendi animasyonlu
 //! şerit dokusuyla ayrı (harmanlanmış) geçişte çizilir.
 
-use craftya_core::{Chunk, MAX_Y, MIN_Y};
+use craftya_core::{Chunk, MIN_Y, SECTION_SIZE};
 
 use crate::texture_map::{uv_rect, Atlas, FaceClass};
 
@@ -86,15 +86,37 @@ const FACES: [Face; 6] = [
     },
 ];
 
-/// Komşu state (chunk sınırları dışında hava).
-fn neighbor_state(chunk: &Chunk, lx: i32, y: i32, lz: i32, dir: [i32; 3]) -> u16 {
-    let nx = lx + dir[0];
-    let ny = y + dir[1];
-    let nz = lz + dir[2];
-    if nx < 0 || nx >= 16 || nz < 0 || nz >= 16 || ny < MIN_Y || ny >= MAX_Y {
+/// Komşu state (chunk sınırları dışında hava). Section içi komşular doğrudan
+/// okunur; yalnız section kenarında section indeksi değiştirilir.
+fn neighbor_state(
+    chunk: &Chunk,
+    section_index: usize,
+    lx: usize,
+    ly: usize,
+    lz: usize,
+    dir: [i32; 3],
+) -> u16 {
+    let nx = lx as i32 + dir[0];
+    let ny = ly as i32 + dir[1];
+    let nz = lz as i32 + dir[2];
+    if nx < 0 || nx >= 16 || nz < 0 || nz >= 16 {
         return 0;
     }
-    chunk.block(nx as usize, ny, nz as usize)
+    let (neighbor_section, neighbor_y) = if ny < 0 {
+        let Some(si) = section_index.checked_sub(1) else {
+            return 0;
+        };
+        (si, 15)
+    } else if ny >= 16 {
+        let si = section_index + 1;
+        if si >= chunk.sections.len() {
+            return 0;
+        }
+        (si, 0)
+    } else {
+        (section_index, ny as usize)
+    };
+    chunk.sections[neighbor_section].get(nx as usize, neighbor_y, nz as usize)
 }
 
 /// Yüz görünür mü? Kurallar:
@@ -127,47 +149,61 @@ pub fn build_chunk_meshes(chunk: &Chunk, atlas: &Atlas) -> ChunkMeshes {
     };
     let mut out = ChunkMeshes::default();
 
-    for y in MIN_Y..MAX_Y {
-        for lz in 0..16 {
-            for lx in 0..16 {
-                let cur = chunk.block(lx as usize, y, lz as usize);
-                if cur == 0 {
-                    continue;
-                }
-                let is_water = cur == WATER_STATE;
-                for face in FACES.iter() {
-                    let nb = neighbor_state(chunk, lx, y, lz, face.dir);
-                    if !face_visible(cur, nb) {
+    // Boş section'ları palette metadata'sından ele: worldgen'de büyük
+    // dikey aralıklar tamamen hava olduğundan aynı mesh'i çok daha az blok
+    // erişimiyle üretiriz. Dolu section'larda sıralama yine Y/Z/X ile aynı.
+    for (section_index, section) in chunk.sections.iter().enumerate() {
+        if section.blocks.bits() == 0 && section.blocks.palette().first() == Some(&0) {
+            continue;
+        }
+        for ly in 0..SECTION_SIZE {
+            let y = MIN_Y + section_index as i32 * SECTION_SIZE + ly;
+            for lz in 0..16 {
+                for lx in 0..16 {
+                    let cur = section.get(lx, ly as usize, lz);
+                    if cur == 0 {
                         continue;
                     }
-                    let rect = if is_water {
-                        [0.0, 0.0, 1.0, 1.0]
-                    } else {
-                        uv_rect(cur, face_class(face.dir), atlas)
-                    };
-                    let target = if is_water {
-                        &mut out.water
-                    } else {
-                        &mut out.opaque
-                    };
-                    let base = target.vertices.len() as u32;
-                    for (ci, corner) in face.corners.iter().enumerate() {
-                        let cu = CORNER_UV[ci];
-                        let u = rect[0] + cu[0] * (rect[2] - rect[0]);
-                        let v = rect[1] + cu[1] * (rect[3] - rect[1]);
-                        target.vertices.push(Vertex {
-                            position: [
-                                ox + lx as f32 + corner[0],
-                                y as f32 + corner[1],
-                                oz + lz as f32 + corner[2],
-                            ],
-                            uv: [u, v],
-                            light: face.light,
-                        });
+                    let is_water = cur == WATER_STATE;
+                    for face in FACES.iter() {
+                        let nb = neighbor_state(chunk, section_index, lx, ly as usize, lz, face.dir);
+                        if !face_visible(cur, nb) {
+                            continue;
+                        }
+                        let rect = if is_water {
+                            [0.0, 0.0, 1.0, 1.0]
+                        } else {
+                            uv_rect(cur, face_class(face.dir), atlas)
+                        };
+                        let target = if is_water {
+                            &mut out.water
+                        } else {
+                            &mut out.opaque
+                        };
+                        let base = target.vertices.len() as u32;
+                        for (ci, corner) in face.corners.iter().enumerate() {
+                            let cu = CORNER_UV[ci];
+                            let u = rect[0] + cu[0] * (rect[2] - rect[0]);
+                            let v = rect[1] + cu[1] * (rect[3] - rect[1]);
+                            target.vertices.push(Vertex {
+                                position: [
+                                    ox + lx as f32 + corner[0],
+                                    y as f32 + corner[1],
+                                    oz + lz as f32 + corner[2],
+                                ],
+                                uv: [u, v],
+                                light: face.light,
+                            });
+                        }
+                        target.indices.extend_from_slice(&[
+                            base,
+                            base + 1,
+                            base + 2,
+                            base,
+                            base + 2,
+                            base + 3,
+                        ]);
                     }
-                    target
-                        .indices
-                        .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
                 }
             }
         }
@@ -238,6 +274,16 @@ mod tests {
         chunk.set_block(8, 101, 8, 1);
         let mesh = build_chunk_meshes(&chunk, &test_atlas()).combined();
         assert_eq!(mesh.vertices.len(), 10 * 4, "paylaşılan yüzler elenmeli");
+    }
+
+    #[test]
+    fn adjacent_blocks_across_section_boundary_cull_shared_face() {
+        let mut chunk = Chunk::new_air(ChunkPos::new(0, 0));
+        chunk.set_block(8, -49, 8, 1);
+        chunk.set_block(8, -48, 8, 1);
+        let mesh = build_chunk_meshes(&chunk, &test_atlas()).combined();
+        assert_eq!(mesh.vertices.len(), 10 * 4);
+        assert_eq!(mesh.indices.len(), 10 * 6);
     }
 
     #[test]

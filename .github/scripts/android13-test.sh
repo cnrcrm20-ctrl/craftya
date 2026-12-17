@@ -29,6 +29,7 @@ log 'waiting for Android 13 boot'
 adb wait-for-device shell 'while [[ -z $(getprop sys.boot_completed) ]]; do sleep 1; done'
 test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 33
 adb shell wm size 1920x1080
+adb shell wm density 160
 adb logcat -c
 log 'installing x86_64 APK'
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
@@ -65,8 +66,12 @@ if grep -Fq 'FATAL EXCEPTION' logcat_full.txt; then
   log 'AndroidRuntime fatal exception detected'
   false
 fi
-log 'first rendered frame confirmed; capturing boot screen'
+log 'first rendered frame confirmed; capturing main menu'
 adb exec-out screencap -p > shot1_boot.png
+
+# 1920x1080 at 160 dpi: open the first (Singleplayer) menu action.
+adb shell input tap 1622 436
+sleep 2
 
 # Look, move, hold BREAK, then jump; capture each UI/game state.
 adb shell input swipe 700 300 1000 340 400

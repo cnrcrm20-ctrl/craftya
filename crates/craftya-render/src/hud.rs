@@ -22,6 +22,10 @@ pub enum Tex {
     Selection,
     /// Dünya atlası — hotbar eşya ikonları (`uv` alanı zorunlu).
     Atlas,
+    HeartContainer,
+    HeartFull,
+    HeartHalf,
+    FoodFull,
 }
 
 /// Sprite: tam doku veya tek glif (`glyph` Some ise Font hücresi).
@@ -88,6 +92,10 @@ pub struct Hud {
     hotbar_bg: wgpu::BindGroup,
     sel_bg: wgpu::BindGroup,
     atlas_bg: wgpu::BindGroup,
+    heart_container_bg: wgpu::BindGroup,
+    heart_full_bg: wgpu::BindGroup,
+    heart_half_bg: wgpu::BindGroup,
+    food_full_bg: wgpu::BindGroup,
     rect_buf: wgpu::Buffer,
     sprite_buf: wgpu::Buffer,
     /// Doğal boyutlar (yerleşim hesabı için).
@@ -222,9 +230,18 @@ impl Hud {
             assets,
             "gui/sprites/hud/hotbar_selection.png",
         )?;
+        let heart_container_view =
+            load_view(device, queue, assets, "gui/sprites/hud/heart/container.png")?;
+        let heart_full_view = load_view(device, queue, assets, "gui/sprites/hud/heart/full.png")?;
+        let heart_half_view = load_view(device, queue, assets, "gui/sprites/hud/heart/half.png")?;
+        let food_full_view = load_view(device, queue, assets, "gui/sprites/hud/food_full.png")?;
         let font_bg = mk_bg(&font_view);
         let hotbar_bg = mk_bg(&hotbar_view);
         let sel_bg = mk_bg(&sel_view);
+        let heart_container_bg = mk_bg(&heart_container_view);
+        let heart_full_bg = mk_bg(&heart_full_view);
+        let heart_half_bg = mk_bg(&heart_half_view);
+        let food_full_bg = mk_bg(&food_full_view);
         // Dünya atlası (eşya ikonları) — State'in atlas dokusunu paylaşır.
         let atlas_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("hud-atlas-bg"),
@@ -348,6 +365,10 @@ impl Hud {
             hotbar_bg,
             sel_bg,
             atlas_bg,
+            heart_container_bg,
+            heart_full_bg,
+            heart_half_bg,
+            food_full_bg,
             rect_buf,
             sprite_buf,
             hotbar_w: hb_img.width,
@@ -464,6 +485,10 @@ impl Hud {
                     Tex::Hotbar => &self.hotbar_bg,
                     Tex::Selection => &self.sel_bg,
                     Tex::Atlas => &self.atlas_bg,
+                    Tex::HeartContainer => &self.heart_container_bg,
+                    Tex::HeartFull => &self.heart_full_bg,
+                    Tex::HeartHalf => &self.heart_half_bg,
+                    Tex::FoodFull => &self.food_full_bg,
                 };
                 pass.set_bind_group(0, bg, &[]);
                 let mut j = i;

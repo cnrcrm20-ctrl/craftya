@@ -11,7 +11,7 @@ use craftya_core::raycast::raycast;
 use craftya_core::{lod_level_for_distance, Chunk, ChunkManager, ChunkPos, LodLevel, MAX_Y, MIN_Y};
 use craftya_worldgen::overworld::Overworld;
 use craftya_worldgen::WorldGenerator;
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec3, Vec4};
 use wgpu::util::DeviceExt;
 use winit::event::{
     DeviceEvent, ElementState, Event, KeyEvent, MouseButton, MouseScrollDelta, Touch, TouchPhase,
@@ -233,6 +233,8 @@ struct ChunkGpu {
     vb_water: wgpu::Buffer,
     ib_water: wgpu::Buffer,
     n_water: u32,
+    bounds_min_y: f32,
+    bounds_max_y: f32,
 }
 
 impl ChunkGpu {
@@ -247,6 +249,21 @@ impl ChunkGpu {
     }
 
     fn upload(device: &wgpu::Device, meshes: &ChunkMeshes) -> Self {
+        let mut bounds_min_y = f32::INFINITY;
+        let mut bounds_max_y = f32::NEG_INFINITY;
+        for vertex in meshes
+            .opaque
+            .vertices
+            .iter()
+            .chain(meshes.water.vertices.iter())
+        {
+            bounds_min_y = bounds_min_y.min(vertex.position[1]);
+            bounds_max_y = bounds_max_y.max(vertex.position[1]);
+        }
+        if !bounds_min_y.is_finite() {
+            bounds_min_y = MIN_Y as f32;
+            bounds_max_y = MAX_Y as f32;
+        }
         let vb_opaque = Self::buf(
             device,
             "chunk-vb-opaque",
@@ -278,12 +295,52 @@ impl ChunkGpu {
             vb_water,
             ib_water,
             n_water: meshes.water.indices.len() as u32,
+            bounds_min_y,
+            bounds_max_y,
         }
     }
 }
 
+/// AABB/frustum testi (wgpu Z aralığı 0..w). Bir chunk tamamen ekran
+/// dışında kalıyorsa GPU draw call'ı göndermeyerek aynı görüntüyü korur.
+fn chunk_in_frustum(vp: Mat4, pos: ChunkPos, min_y: f32, max_y: f32) -> bool {
+    let min = Vec3::new(pos.0 as f32 * 16.0, min_y, pos.1 as f32 * 16.0);
+    let max = min + Vec3::new(16.0, max_y - min_y, 16.0);
+    let x = vp.x_axis;
+    let y = vp.y_axis;
+    let z = vp.z_axis;
+    let w = vp.w_axis;
+    let row0 = Vec4::new(x.x, y.x, z.x, w.x);
+    let row1 = Vec4::new(x.y, y.y, z.y, w.y);
+    let row2 = Vec4::new(x.z, y.z, z.z, w.z);
+    let row3 = Vec4::new(x.w, y.w, z.w, w.w);
+    let planes = [
+        row3 + row0,
+        row3 - row0,
+        row3 + row1,
+        row3 - row1,
+        row2,
+        row3 - row2,
+    ];
+    for plane in planes {
+        let p = Vec4::new(
+            if plane.x >= 0.0 { max.x } else { min.x },
+            if plane.y >= 0.0 { max.y } else { min.y },
+            if plane.z >= 0.0 { max.z } else { min.z },
+            1.0,
+        );
+        if plane.dot(p) < 0.0 {
+            return false;
+        }
+    }
+    true
+}
+
 struct State {
     window: Arc<Window>,
+    screen: AppScreen,
+    cursor_pos: (f64, f64),
+    menu_press: Option<(u64, f64, f64)>,
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -361,6 +418,14 @@ struct State {
 type HashSet_ = std::collections::HashSet<KeyCode>;
 
 /// Dokunmatik girdi durumu (M8b): çok-parmaklı — arama, yüzen joystick, butonlar.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AppScreen {
+    MainMenu,
+    Multiplayer,
+    Settings,
+    Game,
+}
+
 #[derive(Default)]
 struct TouchState {
     /// Bakış sürükleme: (id, son x, son y) — mantıksal koordinat.
@@ -373,6 +438,148 @@ struct TouchState {
     place_id: Option<u64>,
     /// Dokunmatik giriş görüldü → dokunmatik UI gösterilsin.
     seen: bool,
+}
+
+fn menu_panel(w: f32, h: f32) -> Rect {
+    let panel_w = (w * 0.42).min(500.0).max(220.0).min((w - 32.0).max(180.0));
+    let panel_h = (h * 0.72).min(680.0).max(240.0).min((h - 32.0).max(180.0));
+    let margin = (w * 0.04).clamp(16.0, 48.0);
+    Rect {
+        x: w - panel_w - margin,
+        y: (h - panel_h) * 0.5,
+        w: panel_w,
+        h: panel_h,
+        rgba: [0.07, 0.085, 0.13, 0.72],
+    }
+}
+
+fn menu_button_rect(w: f32, h: f32, index: usize) -> Rect {
+    let panel = menu_panel(w, h);
+    let inset = (panel.w * 0.09).clamp(18.0, 32.0);
+    let button_h = ((panel.h - 80.0) * 0.18).clamp(42.0, 64.0);
+    let gap = (button_h * 0.22).max(10.0);
+    Rect {
+        x: panel.x + inset,
+        y: panel.y + panel.h * 0.30 + index as f32 * (button_h + gap),
+        w: panel.w - inset * 2.0,
+        h: button_h,
+        rgba: [1.0; 4],
+    }
+}
+
+fn menu_back_rect(w: f32, h: f32) -> Rect {
+    let panel = menu_panel(w, h);
+    let inset = (panel.w * 0.09).clamp(18.0, 32.0);
+    Rect {
+        x: panel.x + inset,
+        y: panel.y + panel.h - 60.0,
+        w: panel.w - inset * 2.0,
+        h: 42.0,
+        rgba: [1.0; 4],
+    }
+}
+
+fn menu_slider_rect(w: f32, h: f32) -> Rect {
+    let panel = menu_panel(w, h);
+    Rect {
+        x: panel.x + 30.0,
+        y: panel.y + panel.h * 0.52,
+        w: panel.w - 60.0,
+        h: 14.0,
+        rgba: [1.0; 4],
+    }
+}
+
+fn contains(rect: Rect, x: f32, y: f32) -> bool {
+    x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h
+}
+
+fn draw_rounded_rect(rects: &mut Vec<Rect>, rect: Rect, radius: f32, rgba: [f32; 4]) {
+    let steps = 16usize;
+    let radius = radius.min(rect.h * 0.5).min(rect.w * 0.5);
+    for band in 0..steps {
+        let t = ((band as f32 + 0.5) / steps as f32) * 2.0 - 1.0;
+        let cut = radius * (1.0 - (1.0 - t * t).max(0.0).sqrt());
+        rects.push(Rect {
+            x: rect.x + cut,
+            y: rect.y + rect.h * band as f32 / steps as f32,
+            w: (rect.w - cut * 2.0).max(0.0),
+            h: rect.h / steps as f32 + 0.5,
+            rgba,
+        });
+    }
+}
+
+fn draw_menu_button(
+    rects: &mut Vec<Rect>,
+    sprites: &mut Vec<Sprite>,
+    rect: Rect,
+    label: &str,
+    primary: bool,
+    hovered: bool,
+) {
+    draw_rounded_rect(
+        rects,
+        Rect {
+            x: rect.x - 1.0,
+            y: rect.y - 1.0,
+            w: rect.w + 2.0,
+            h: rect.h + 2.0,
+            rgba: [1.0; 4],
+        },
+        12.0,
+        if primary || hovered {
+            [0.48, 0.64, 0.98, 0.48]
+        } else {
+            [0.60, 0.69, 0.87, 0.17]
+        },
+    );
+    let radius = (rect.h * 0.23).min(14.0);
+    let steps = 8usize;
+    for band in 0..steps {
+        let t = band as f32 / (steps - 1) as f32;
+        let (top, bottom) = if primary {
+            ([0.20, 0.34, 0.64], [0.11, 0.19, 0.39])
+        } else if hovered {
+            ([0.19, 0.23, 0.34], [0.11, 0.14, 0.23])
+        } else {
+            ([0.105, 0.125, 0.18], [0.07, 0.085, 0.13])
+        };
+        let mix = |a: f32, b: f32| a + (b - a) * t;
+        let edge_t = ((band as f32 + 0.5) / steps as f32) * 2.0 - 1.0;
+        let cut = radius * (1.0 - (1.0 - edge_t * edge_t).max(0.0).sqrt());
+        rects.push(Rect {
+            x: rect.x + cut,
+            y: rect.y + rect.h * band as f32 / steps as f32,
+            w: (rect.w - 2.0 * cut).max(0.0),
+            h: rect.h / steps as f32 + 1.0,
+            rgba: [mix(top[0], bottom[0]), mix(top[1], bottom[1]), mix(top[2], bottom[2]), 0.96],
+        });
+    }
+    draw_rounded_rect(
+        rects,
+        Rect {
+            x: rect.x + 8.0,
+            y: rect.y + 2.0,
+            w: (rect.w - 16.0).max(1.0),
+            h: 1.0,
+            rgba: [1.0; 4],
+        },
+        1.0,
+        [0.88, 0.93, 1.0, 0.24],
+    );
+    let size = (rect.h * 0.31)
+        .clamp(15.0, 22.0)
+        .min(((rect.w - 20.0).max(1.0)) / label.chars().count().max(1) as f32)
+        .max(10.0);
+    text_sprites(
+        label,
+        rect.x + (rect.w - text_width(label, size)) * 0.5,
+        rect.y + (rect.h - size) * 0.5,
+        size,
+        [0.93, 0.95, 1.0, 1.0],
+        sprites,
+    );
 }
 
 fn create_depth(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
@@ -808,6 +1015,9 @@ impl State {
 
         Ok(State {
             window,
+            screen: AppScreen::MainMenu,
+            cursor_pos: (0.0, 0.0),
+            menu_press: None,
             surface,
             device,
             queue,
@@ -871,6 +1081,272 @@ impl State {
         }
     }
 
+    fn menu_action_at(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        match self.screen {
+            AppScreen::MainMenu => {
+                if contains(menu_button_rect(w, h, 0), x, y) {
+                    self.screen = AppScreen::Game;
+                    self.last = Instant::now();
+                    self.keys.clear();
+                } else if contains(menu_button_rect(w, h, 1), x, y) {
+                    self.screen = AppScreen::Multiplayer;
+                } else if contains(menu_button_rect(w, h, 2), x, y) {
+                    self.screen = AppScreen::Settings;
+                }
+            }
+            AppScreen::Settings => {
+                if contains(menu_back_rect(w, h), x, y) {
+                    self.screen = AppScreen::MainMenu;
+                } else {
+                    let slider = menu_slider_rect(w, h);
+                    if contains(slider, x, y) {
+                        let t = ((x - slider.x) / slider.w).clamp(0.0, 1.0);
+                        self.camera.fov_deg = 70.0 + t * 40.0;
+                    }
+                }
+            }
+            AppScreen::Multiplayer => {
+                if contains(menu_back_rect(w, h), x, y) {
+                    self.screen = AppScreen::MainMenu;
+                }
+            }
+            AppScreen::Game => {}
+        }
+    }
+
+    fn build_menu_hud(&self, w: f32, h: f32) -> (Vec<Rect>, Vec<Sprite>) {
+        let mut rects = Vec::with_capacity(64);
+        let mut sprites = Vec::with_capacity(96);
+        // Deep ink base with a stepped, low-contrast blue-violet light wash.
+        rects.push(Rect {
+            x: 0.0,
+            y: 0.0,
+            w,
+            h,
+            rgba: [0.018, 0.024, 0.043, 1.0],
+        });
+        let bands = 24usize;
+        for i in 0..bands {
+            let t = i as f32 / bands as f32;
+            let band_w = w * 0.70 / bands as f32 + 1.0;
+            rects.push(Rect {
+                x: i as f32 * w * 0.70 / bands as f32,
+                y: 0.0,
+                w: band_w,
+                h,
+                rgba: [0.07, 0.12, 0.25, 0.12 * (1.0 - t)],
+            });
+        }
+        // Glass surface: subtle edge, shadow, and translucent interior.
+        let panel = menu_panel(w, h);
+        draw_rounded_rect(
+            &mut rects,
+            Rect {
+                x: panel.x + 7.0,
+                y: panel.y + 9.0,
+                w: panel.w,
+                h: panel.h,
+                rgba: [1.0; 4],
+            },
+            24.0,
+            [0.0, 0.0, 0.0, 0.22],
+        );
+        draw_rounded_rect(
+            &mut rects,
+            panel,
+            24.0,
+            [0.56, 0.68, 0.92, 0.15],
+        );
+        draw_rounded_rect(
+            &mut rects,
+            Rect {
+                x: panel.x + 1.0,
+                y: panel.y + 1.0,
+                w: panel.w - 2.0,
+                h: panel.h - 2.0,
+                rgba: [1.0; 4],
+            },
+            23.0,
+            [0.055, 0.068, 0.105, 0.88],
+        );
+        rects.push(Rect {
+            x: panel.x + 18.0,
+            y: panel.y + 1.0,
+            w: (panel.w - 36.0).max(1.0),
+            h: 1.0,
+            rgba: [0.72, 0.81, 1.0, 0.22],
+        });
+
+        let left_width = (panel.x - w * 0.16).max(80.0);
+        let logo_size = (h * 0.12)
+            .clamp(32.0, 86.0)
+            .min(left_width / 7.0)
+            .max(12.0);
+        let logo_x = w * 0.09;
+        let logo_y = h * 0.34;
+        text_sprites(
+            "CRAFTYA",
+            logo_x,
+            logo_y,
+            logo_size,
+            [0.94, 0.97, 1.0, 1.0],
+            &mut sprites,
+        );
+        let kicker_size = (logo_size * 0.23).max(9.0).min(left_width / 14.0);
+        text_sprites(
+            "A BLOCK WORLD",
+            logo_x + 2.0,
+            logo_y - kicker_size * 1.8,
+            kicker_size,
+            [0.48, 0.68, 0.92, 0.92],
+            &mut sprites,
+        );
+        let subtitle_size = (logo_size * 0.30)
+            .clamp(10.0, 22.0)
+            .min(left_width / 23.0);
+        let subtitle = "EXPLORE  BUILD  SURVIVE";
+        text_sprites(
+            subtitle,
+            logo_x + 3.0,
+            logo_y + logo_size * 1.25,
+            subtitle_size,
+            [0.58, 0.65, 0.78, 0.94],
+            &mut sprites,
+        );
+        text_sprites(
+            "CRAFTYA  /  0.1",
+            logo_x + 3.0,
+            h * 0.88,
+            (left_width / 16.0).clamp(8.0, 13.0),
+            [0.42, 0.48, 0.61, 0.72],
+            &mut sprites,
+        );
+
+        let title = match self.screen {
+            AppScreen::MainMenu => "PLAY",
+            AppScreen::Multiplayer => "MULTIPLAYER",
+            AppScreen::Settings => "SETTINGS",
+            AppScreen::Game => "",
+        };
+        let title_size = (panel.h * 0.055)
+            .clamp(13.0, 26.0)
+            .min((panel.w - 56.0).max(1.0) / title.chars().count().max(1) as f32);
+        text_sprites(
+            title,
+            panel.x + 28.0,
+            panel.y + panel.h * 0.12,
+            title_size,
+            [0.88, 0.91, 0.98, 1.0],
+            &mut sprites,
+        );
+
+        match self.screen {
+            AppScreen::MainMenu => {
+                for (index, label) in ["Tek Oyuncu", "Cok Oyunculu", "Ayarlar"].iter().enumerate() {
+                    let rect = menu_button_rect(w, h, index);
+                    draw_menu_button(
+                        &mut rects,
+                        &mut sprites,
+                        rect,
+                        label,
+                        index == 0,
+                        contains(rect, self.cursor_pos.0 as f32, self.cursor_pos.1 as f32),
+                    );
+                }
+                text_sprites(
+                    "JAVA EDITION STYLE  /  LOCAL PLAY",
+                    panel.x + 28.0,
+                    panel.y + panel.h - 32.0,
+                    11.0,
+                    [0.48, 0.55, 0.68, 0.76],
+                    &mut sprites,
+                );
+            }
+            AppScreen::Multiplayer => {
+                let message = "SERVER PLAY IS NOT AVAILABLE YET";
+                let message_size = (panel.w - 56.0).max(1.0) / message.len() as f32;
+                text_sprites(
+                    message,
+                    panel.x + 28.0,
+                    panel.y + panel.h * 0.42,
+                    message_size.min(13.0).max(8.0),
+                    [0.63, 0.68, 0.77, 0.88],
+                    &mut sprites,
+                );
+                let rect = menu_back_rect(w, h);
+                draw_menu_button(
+                    &mut rects,
+                    &mut sprites,
+                    rect,
+                    "Back",
+                    false,
+                    contains(rect, self.cursor_pos.0 as f32, self.cursor_pos.1 as f32),
+                );
+            }
+            AppScreen::Settings => {
+                let slider = menu_slider_rect(w, h);
+                let value = ((self.camera.fov_deg - 70.0) / 40.0).clamp(0.0, 1.0);
+                text_sprites(
+                    "FIELD OF VIEW",
+                    slider.x,
+                    slider.y - 35.0,
+                    14.0,
+                    [0.68, 0.73, 0.84, 0.94],
+                    &mut sprites,
+                );
+                let value_text = format!("{:.0}", self.camera.fov_deg);
+                text_sprites(
+                    &value_text,
+                    slider.x + slider.w - text_width(&value_text, 14.0),
+                    slider.y - 35.0,
+                    14.0,
+                    [0.79, 0.85, 0.97, 1.0],
+                    &mut sprites,
+                );
+                rects.push(Rect {
+                    x: slider.x,
+                    y: slider.y,
+                    w: slider.w,
+                    h: slider.h,
+                    rgba: [0.10, 0.13, 0.20, 1.0],
+                });
+                rects.push(Rect {
+                    x: slider.x,
+                    y: slider.y,
+                    w: slider.w * value,
+                    h: slider.h,
+                    rgba: [0.32, 0.49, 0.84, 0.96],
+                });
+                rects.push(Rect {
+                    x: slider.x + slider.w * value - 7.0,
+                    y: slider.y - 5.0,
+                    w: 14.0,
+                    h: 24.0,
+                    rgba: [0.80, 0.88, 1.0, 1.0],
+                });
+                text_sprites(
+                    "DRAG OR TAP TO ADJUST",
+                    slider.x,
+                    slider.y + 30.0,
+                    11.0,
+                    [0.43, 0.50, 0.63, 0.82],
+                    &mut sprites,
+                );
+                let rect = menu_back_rect(w, h);
+                draw_menu_button(
+                    &mut rects,
+                    &mut sprites,
+                    rect,
+                    "Back",
+                    false,
+                    contains(rect, self.cursor_pos.0 as f32, self.cursor_pos.1 as f32),
+                );
+            }
+            AppScreen::Game => {}
+        }
+        (rects, sprites)
+    }
+
     /// Dokunmatik olay → mantıksal koordinat + bölge eşlemesi (M8b).
     ///
     /// Bölgeler (mantıksal px, sol-üst köken):
@@ -886,6 +1362,26 @@ impl State {
         let x = t.location.x / scale;
         let y = t.location.y / scale;
         self.touch.seen = true;
+        if self.screen != AppScreen::Game {
+            match t.phase {
+                TouchPhase::Started => self.menu_press = Some((t.id, x, y)),
+                TouchPhase::Moved => {
+                    if self.menu_press.map(|(id, _, _)| id) == Some(t.id)
+                        && self.screen == AppScreen::Settings
+                    {
+                        self.menu_action_at(x as f32, y as f32, w as f32, h as f32);
+                    }
+                }
+                TouchPhase::Ended => {
+                    if self.menu_press.map(|(id, _, _)| id) == Some(t.id) {
+                        self.menu_action_at(x as f32, y as f32, w as f32, h as f32);
+                    }
+                    self.menu_press = None;
+                }
+                TouchPhase::Cancelled => self.menu_press = None,
+            }
+            return;
+        }
         match t.phase {
             TouchPhase::Started => {
                 if self.dead {
@@ -959,6 +1455,23 @@ impl State {
     }
 
     fn key(&mut self, code: KeyCode, state: ElementState) {
+        if self.screen != AppScreen::Game {
+            if state == ElementState::Pressed {
+                match code {
+                    KeyCode::Escape => self.screen = AppScreen::MainMenu,
+                    KeyCode::Enter | KeyCode::NumpadEnter => {
+                        if self.screen == AppScreen::MainMenu {
+                            self.screen = AppScreen::Game;
+                            self.last = Instant::now();
+                        } else {
+                            self.screen = AppScreen::MainMenu;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            return;
+        }
         match state {
             ElementState::Pressed => {
                 // Ölü ekranı: Space/Enter ile yeniden doğ
@@ -1100,6 +1613,9 @@ impl State {
     }
 
     fn update(&mut self) {
+        if self.screen != AppScreen::Game {
+            return;
+        }
         let dt = self.last.elapsed().as_secs_f32().min(0.1);
         self.last = Instant::now();
 
@@ -1371,6 +1887,9 @@ impl State {
         let touch_ui = self.touch.seen || cfg!(target_os = "android");
         let mut rects: Vec<Rect> = Vec::new();
         let mut sprites: Vec<Sprite> = Vec::new();
+        if self.screen != AppScreen::Game {
+            return self.build_menu_hud(w, h);
+        }
 
         // ── Özel açılış ekranı (splash): ~3 sn fade ──
         let t = self.started.elapsed().as_secs_f32();
@@ -1455,9 +1974,12 @@ impl State {
         });
 
         // ── Hotbar (alt orta — mobilde büyütülür) ──
+        // Minecraft HUD PNG'leri 2x kaynak çözünürlükte; mantıksal GUI
+        // ölçeğini koruyup sprite'ı yarım kaynak pikselde çiz.
         let hb_scale = if touch_ui { 2.0 } else { 1.6 };
-        let hb_w = self.hud.hotbar_w as f32 * hb_scale;
-        let hb_h = self.hud.hotbar_h as f32 * hb_scale;
+        let sprite_scale = hb_scale * 0.5;
+        let hb_w = self.hud.hotbar_w as f32 * sprite_scale;
+        let hb_h = self.hud.hotbar_h as f32 * sprite_scale;
         let margin = if touch_ui { 12.0 } else { 8.0 };
         let hb_x = ((w - hb_w) / 2.0).max(0.0);
         let hb_y = h - hb_h - margin;
@@ -1495,43 +2017,68 @@ impl State {
             tex: Tex::Selection,
             x: hb_x + (sel * 20.0 - 1.0) * hb_scale,
             y: hb_y - hb_scale,
-            w: self.hud.sel_w as f32 * hb_scale,
-            h: self.hud.sel_h as f32 * hb_scale,
+            w: self.hud.sel_w as f32 * sprite_scale,
+            h: self.hud.sel_h as f32 * sprite_scale,
             rgba: [1.0; 4],
             glyph: None,
             uv: None,
         });
 
-        // ── Can göstergesi (10 kalp ×2 can) — hotbar'ın üstünde ──
-        let hh = (hb_h * 0.34).clamp(8.0, 20.0);
-        let hy = hb_y - hh - 6.0;
+        // Vanilla HUD sprite'ları (18x18 @2x kaynak): kalp/kap ve açlık.
+        let icon = 18.0 * sprite_scale;
+        let icon_step = 10.0 * hb_scale;
+        let hy = hb_y - icon - 2.0 * hb_scale;
+        // Kapları önce çiz, ardından dolu/yarım kalpleri üstüne koy.
         for i in 0..10u32 {
-            let x = hb_x + i as f32 * (hh + 2.0);
-            rects.push(Rect {
+            let x = hb_x + i as f32 * icon_step;
+            sprites.push(Sprite {
+                tex: Tex::HeartContainer,
                 x,
                 y: hy,
-                w: hh,
-                h: hh,
-                rgba: [0.10, 0.10, 0.12, 0.85],
+                w: icon,
+                h: icon,
+                rgba: [1.0; 4],
+                glyph: None,
+                uv: None,
             });
+        }
+        for i in 0..10u32 {
+            let x = hb_x + i as f32 * icon_step;
             let hp = self.health as i32 - (i as i32) * 2;
-            if hp >= 2 {
-                rects.push(Rect {
-                    x,
-                    y: hy,
-                    w: hh,
-                    h: hh,
-                    rgba: [0.86, 0.15, 0.18, 1.0],
-                });
+            let tex = if hp >= 2 {
+                Some(Tex::HeartFull)
             } else if hp == 1 {
-                rects.push(Rect {
+                Some(Tex::HeartHalf)
+            } else {
+                None
+            };
+            if let Some(tex) = tex {
+                sprites.push(Sprite {
+                    tex,
                     x,
                     y: hy,
-                    w: hh * 0.5,
-                    h: hh,
-                    rgba: [0.86, 0.15, 0.18, 1.0],
+                    w: icon,
+                    h: icon,
+                    rgba: [1.0; 4],
+                    glyph: None,
+                    uv: None,
                 });
             }
+        }
+        // Hunger is currently always full (survival hunger simulation is not
+        // implemented yet), but use the original food HUD sprite and layout.
+        let food_x = hb_x + hb_w - 10.0 * icon_step;
+        for i in 0..10u32 {
+            sprites.push(Sprite {
+                tex: Tex::FoodFull,
+                x: food_x + i as f32 * icon_step,
+                y: hy,
+                w: icon,
+                h: icon,
+                rgba: [1.0; 4],
+                glyph: None,
+                uv: None,
+            });
         }
 
         // ── Kırma ilerleme çubuğu (nişangâhın altında) ──
@@ -1686,6 +2233,50 @@ impl State {
             .map_err(|e| format!("swapchain: {e}"))?;
         let view = frame.texture.create_view(&Default::default());
 
+        if self.screen != AppScreen::Game {
+            let mut encoder = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("menu-encoder"),
+                });
+            {
+                let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("menu-clear"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                                r: 0.018,
+                                g: 0.024,
+                                b: 0.043,
+                                a: 1.0,
+                            }),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+            }
+            let sf = self.window.scale_factor();
+            let (lw, lh) = (
+                isz.width as f32 / sf as f32,
+                isz.height as f32 / sf as f32,
+            );
+            let (rects, sprites) = self.build_hud();
+            self.hud
+                .render(&mut encoder, &view, &self.queue, lw, lh, &rects, &sprites);
+            self.queue.submit(Some(encoder.finish()));
+            frame.present();
+            if !self.logged_first_frame {
+                self.logged_first_frame = true;
+                platform_log("ilk kare çizildi ✓ (main menu)");
+            }
+            return Ok(());
+        }
+
         let aspect = self.config.width as f32 / self.config.height.max(1) as f32;
         let vp = self.camera.view_proj(aspect);
         let time = self.started.elapsed().as_secs_f32();
@@ -1746,9 +2337,11 @@ impl State {
             pass.set_pipeline(&self.pipeline_opaque);
             pass.set_bind_group(0, &self.uniform_opaque_bg, &[]);
             pass.set_bind_group(1, &self.atlas_bg, &[]);
-            // Parçacıklı çizim: chunk başına tek draw (M11)
-            for g in self.chunk_gpu.values() {
-                if g.n_opaque == 0 {
+            // Önce frustum culling; görünmeyen chunk'lar için draw call yok.
+            for (pos, g) in &self.chunk_gpu {
+                if g.n_opaque == 0
+                    || !chunk_in_frustum(vp, *pos, g.bounds_min_y, g.bounds_max_y)
+                {
                     continue;
                 }
                 pass.set_vertex_buffer(0, g.vb_opaque.slice(..));
@@ -1785,7 +2378,9 @@ impl State {
             pass.set_bind_group(1, &self.water_bg, &[]);
             let cam = self.camera.pos;
             for (pos, g) in &self.chunk_gpu {
-                if g.n_water == 0 {
+                if g.n_water == 0
+                    || !chunk_in_frustum(vp, *pos, g.bounds_min_y, g.bounds_max_y)
+                {
                     continue;
                 }
                 // LOD: uzak chunk'ların su geçişi atlanır (M11)
@@ -2043,14 +2638,24 @@ fn run_loop(
                             },
                         ..
                     } => {
-                        if code == KeyCode::Escape && key_state == ElementState::Pressed {
-                            if let Some(st) = state.as_mut() {
-                                st.grabbed = false;
+                        if let Some(st) = state.as_mut() {
+                            if code == KeyCode::Escape && key_state == ElementState::Pressed {
+                                if st.screen != AppScreen::Game {
+                                    st.key(code, key_state);
+                                } else {
+                                    st.grabbed = false;
+                                    let _ = window.set_cursor_grab(CursorGrabMode::None);
+                                    window.set_cursor_visible(true);
+                                }
+                            } else {
+                                st.key(code, key_state);
                             }
-                            let _ = window.set_cursor_grab(CursorGrabMode::None);
-                            window.set_cursor_visible(true);
-                        } else if let Some(st) = state.as_mut() {
-                            st.key(code, key_state);
+                        }
+                    }
+                    WindowEvent::CursorMoved { position, .. } => {
+                        if let Some(st) = state.as_mut() {
+                            let sf = window.scale_factor();
+                            st.cursor_pos = (position.x / sf, position.y / sf);
                         }
                     }
                     WindowEvent::MouseInput {
@@ -2061,6 +2666,20 @@ fn run_loop(
                         let Some(st) = state.as_mut() else {
                             return;
                         };
+                        if st.screen != AppScreen::Game {
+                            if btn_state == ElementState::Pressed && button == MouseButton::Left {
+                                let sf = window.scale_factor() as f32;
+                                let size = window.inner_size();
+                                let (cx, cy) = st.cursor_pos;
+                                st.menu_action_at(
+                                    cx as f32,
+                                    cy as f32,
+                                    size.width as f32 / sf,
+                                    size.height as f32 / sf,
+                                );
+                            }
+                            return;
+                        }
                         if btn_state == ElementState::Pressed && !st.grabbed {
                             st.grabbed = true;
                             let _ = window
